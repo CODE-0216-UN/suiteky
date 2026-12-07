@@ -24,7 +24,7 @@ export default async function handler(request, response) {
   response.setHeader("Cache-Control", "no-store");
   if (request.method !== "POST" || request.headers.origin !== site) return response.status(403).end();
   if (!request.headers["content-type"]?.startsWith("application/json")) return response.status(415).end();
-  const { action, device, refreshToken } = request.body ?? {};
+  const { action, device, refreshToken, previousRefreshToken } = request.body ?? {};
   const saved = savedDevice(request);
 
   if (action === "remember") {
@@ -34,12 +34,15 @@ export default async function handler(request, response) {
     return response.status(200).json({ device: id });
   }
   if (action === "forget") {
-    if (saved && saved.device === device) setDevice(response, "", 0);
-    return response.status(200).json({});
+    const forgotten = !saved || saved.device === device;
+    if (saved && forgotten) setDevice(response, "", 0);
+    return response.status(200).json({ forgotten });
   }
   if (action === "update") {
     if (!saved || saved.device !== device) return response.status(401).end();
     if (typeof refreshToken !== "string" || !tokenFormat.test(refreshToken)) return response.status(400).end();
+    if (saved.token === refreshToken) return response.status(200).json({});
+    if (saved.token !== previousRefreshToken) return response.status(409).end();
     setDevice(response, `${device}.${saved.expires}.${refreshToken}`, saved.remaining);
     return response.status(200).json({});
   }
