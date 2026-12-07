@@ -26,7 +26,7 @@ const supabase = configured ? createClient(url, key, {
   }
 }) : null;
 
-let currentScreen;
+let googleAvailability;
 let email = "";
 let user;
 let storage;
@@ -89,18 +89,45 @@ const labels = {
   expired: ["Your session ended", "সেশনের মেয়াদ শেষ"],
 };
 const field = (label, attrs) => `<label class="form-field">${label}<input ${attrs} required></label>`;
-const emailField = () => field(phrase("Email address", "ইমেইল ঠিকানা"), 'type="email" name="email" autocomplete="email" maxlength="254"');
-const passwordField = fresh => field(phrase("Password", "পাসওয়ার্ড"),
-  `type="password" name="password" autocomplete="${fresh ? "new-password" : "current-password"}" ${fresh ? 'minlength="15" maxlength="72"' : 'maxlength="256"'}`);
+const emailField = (credential = false) => field(phrase("Email address", "ইমেইল ঠিকানা"),
+  `type="email" name="email" autocomplete="${credential ? "username" : "email"}" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="you@example.com"`);
+function passwordField(fresh, recoveryLink = "") {
+  const id = fresh ? "new-password" : "current-password";
+  return `<div class="form-field auth-password">
+    <div class="auth-field-heading"><label for="${id}">${phrase("Password", "পাসওয়ার্ড")}</label>${recoveryLink}</div>
+    <div class="auth-password-input">
+      <input id="${id}" type="password" name="password" autocomplete="${id}" spellcheck="false" autocapitalize="none" ${fresh ? 'minlength="15" maxlength="72" aria-describedby="auth-password-hint"' : 'maxlength="256"'} required>
+      <button class="auth-password-toggle" type="button" data-password-toggle aria-controls="${id}" aria-label="${phrase("Show password", "পাসওয়ার্ড দেখাও")}">${phrase("Show", "দেখাও")}</button>
+    </div>
+  </div>`;
+}
 const codeField = () => field(phrase("Email code", "ইমেইল কোড"),
   'type="text" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6,10}" maxlength="10"');
 const submit = (en, bn) => `<button class="button primary" type="submit">${phrase(en, bn)}</button>`;
 const action = (name, en, bn, style = "auth-link") => `<button class="${style}" type="button" data-auth="${name}">${phrase(en, bn)}</button>`;
 const form = (name, fields, en, bn) => `<form class="auth-form" data-auth-form="${name}">${fields}${submit(en, bn)}</form>`;
 const links = (...actions) => `<div class="auth-links">${actions.join("")}</div>`;
-const passwordHint = () => `<p class="form-help">${phrase("Use at least 15 characters. A long passphrase works well.", "অন্তত ১৫ অক্ষর দাও। কয়েকটি শব্দ মিলিয়ে পাসওয়ার্ড বানাতে পারো।")}</p>`;
+const passwordHint = () => `<p class="form-help" id="auth-password-hint">${phrase("Use at least 15 characters. A long passphrase works well.", "অন্তত ১৫ অক্ষর দাও। কয়েকটি শব্দ মিলিয়ে পাসওয়ার্ড বানাতে পারো।")}</p>`;
 const back = () => action("back", resetFromAccount ? "Back to settings" : "Back to sign in", resetFromAccount ? "সেটিংসে ফেরো" : "লগইনে ফেরো");
 const options = { redirectTo: home };
+
+function syncGoogleOption() {
+  const alternative = content.querySelector(".auth-alternative");
+  if (!alternative) return;
+  // Supabase publishes the enabled sign-in methods without requiring a session.
+  googleAvailability ??= fetch(new URL("/auth/v1/settings", url), {
+    headers: { apikey: key },
+    signal: typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(4500) : undefined
+  }).then(async response => response.ok && (await response.json()).external?.google === true).catch(() => false);
+  void googleAvailability.then(available => { alternative.hidden = !available; });
+}
+
+function setPasswordVisibility(control, visible) {
+  const password = document.getElementById(control.getAttribute("aria-controls"));
+  password.type = visible ? "text" : "password";
+  control.textContent = visible ? phrase("Hide", "লুকাও") : phrase("Show", "দেখাও");
+  control.setAttribute("aria-label", visible ? phrase("Hide password", "পাসওয়ার্ড লুকাও") : phrase("Show password", "পাসওয়ার্ড দেখাও"));
+}
 
 function notify(text, error = false) {
   message.textContent = text;
@@ -118,12 +145,13 @@ function authTheme() {
 systemDark.addEventListener("change", () => { if (!view.hidden) authTheme(); });
 
 function screen(name, notice = "", error = false) {
-  currentScreen = name;
   document.querySelector("#editor").close();
   app.hidden = true;
   view.hidden = false;
   authTheme();
   document.querySelector("#auth-credit-label").textContent = phrase("Project by", "প্রকল্প");
+  document.querySelector("#auth-brand-heading").textContent = phrase("Your personal ledger", "তোমার ব্যক্তিগত হিসাব");
+  document.querySelector("#auth-brand-description").textContent = phrase("Track your cash, spending, loans and investments.", "ক্যাশ, খরচ, ধার ও বিনিয়োগের হিসাব রাখো।");
   title.textContent = phrase(...labels[name]);
   let detail = "";
   let body = "";
@@ -132,18 +160,19 @@ function screen(name, notice = "", error = false) {
       detail = phrase("Connect a Supabase project to enable accounts.", "অ্যাকাউন্ট চালু করতে Supabase প্রজেক্ট সংযুক্ত করো।");
       break;
     case "login":
-      detail = phrase("Open your personal ledger.", "নিজের হিসাবের খাতা খোলো।");
-      body = `<button class="button auth-google" type="button" data-auth="google">
-        <span class="google-mark" aria-hidden="true"><img class="google-mark-light" src="/brand/google-light.png" alt=""><img class="google-mark-dark" src="/brand/google-dark.png" alt=""></span>
-        <span>${phrase("Continue with Google", "Google দিয়ে চালিয়ে যাও")}</span>
-      </button>`
-        + `<div class="auth-divider">${phrase("or use email", "অথবা ইমেইল ব্যবহার করো")}</div>`
-        + form("login", emailField() + passwordField(false), "Sign in", "লগইন করো")
-        + links(action("signup", "Create account", "অ্যাকাউন্ট তৈরি করো"), action("request", "Forgot password?", "পাসওয়ার্ড ভুলে গেছ?"), action("confirm", "Verify email", "ইমেইল যাচাই করো"));
+      body = form("login", emailField(true) + passwordField(false, action("request", "Forgot password?", "পাসওয়ার্ড ভুলে গেছ?")), "Sign in", "লগইন করো")
+        + `<div class="auth-alternative" hidden>
+          <div class="auth-divider">${phrase("or", "অথবা")}</div>
+          <button class="button auth-google" type="button" data-auth="google">
+            <span class="google-mark" aria-hidden="true"><img class="google-mark-light" src="/brand/google-light.png" alt=""><img class="google-mark-dark" src="/brand/google-dark.png" alt=""></span>
+            <span>${phrase("Continue with Google", "Google দিয়ে চালিয়ে যাও")}</span>
+          </button>
+        </div>`
+        + `<div class="auth-account-links"><p>${phrase("New to SUITEKY?", "SUITEKY-তে নতুন?")} ${action("signup", "Create account", "অ্যাকাউন্ট তৈরি করো")}</p>${action("confirm", "Verify email", "ইমেইল যাচাই করো")}</div>`;
       break;
     case "signup":
       detail = phrase("Your email address is your sign-in ID.", "ইমেইল ঠিকানাই তোমার লগইন আইডি।");
-      body = form("signup", emailField() + passwordField(true) + passwordHint(), "Send verification email", "যাচাইয়ের ইমেইল পাঠাও") + links(back());
+      body = form("signup", emailField(true) + passwordField(true) + passwordHint(), "Send verification email", "যাচাইয়ের ইমেইল পাঠাও") + links(back());
       break;
     case "confirm":
       detail = phrase("Use the latest email. Enter its code or open its verification link in the same browser.", "সবশেষ ইমেইলটি দেখো। কোড লিখো অথবা একই ব্রাউজারে যাচাইয়ের লিংক খোলো।");
@@ -178,6 +207,9 @@ function screen(name, notice = "", error = false) {
       break;
   }
   content.innerHTML = body;
+  description.hidden = !detail;
+  description.textContent = detail;
+  syncGoogleOption();
   const emailInput = content.querySelector('input[name="email"]');
   if (emailInput) {
     emailInput.value = email;
@@ -332,6 +364,8 @@ content.addEventListener("submit", async event => {
   if (!name) return;
   event.preventDefault();
   if (busy) return;
+  const passwordToggle = event.target.querySelector("[data-password-toggle]");
+  if (passwordToggle) setPasswordVisibility(passwordToggle, false);
   const data = new FormData(event.target);
   setBusy(true);
   try {
@@ -344,8 +378,15 @@ content.addEventListener("submit", async event => {
 });
 
 content.addEventListener("click", async event => {
+  if (busy) return;
+  const passwordToggle = event.target.closest("[data-password-toggle]");
+  if (passwordToggle) {
+    const input = document.getElementById(passwordToggle.getAttribute("aria-controls"));
+    setPasswordVisibility(passwordToggle, input.type === "password");
+    return;
+  }
   const target = event.target.closest("[data-auth]");
-  if (!target || busy) return;
+  if (!target) return;
   const name = target.dataset.auth;
   const field = content.querySelector('input[name="email"]');
   email = field?.value.trim() ?? email;
@@ -359,7 +400,7 @@ content.addEventListener("click", async event => {
         notify(phrase("Enter your email address first.", "আগে ইমেইল ঠিকানা লিখো।"), true);
       } else {
         const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: home } });
-        if (error?.status === 429) throw error;
+        if (error) throw error;
         notify(phrase("If this signup is eligible, we’ll send another verification email.", "এই অ্যাকাউন্টের জন্য সম্ভব হলে আবার যাচাইয়ের ইমেইল পাঠাব।"));
       }
     } else if (name === "back") {
