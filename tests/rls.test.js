@@ -42,6 +42,11 @@ test("PostgreSQL limits reads and writes to each verified account and rejects st
     await db.query("insert into public.suiteky_accounts (owner_id) values ($1) on conflict (owner_id) do nothing", [a]);
     const [{ login_id: loginA }] = (await db.query("select login_id from public.suiteky_accounts")).rows;
     assert.match(loginA, /^SK-[0-9A-F]{14}$/);
+    await db.exec("reset role");
+    await db.exec(await readFile(new URL("../supabase/003_short_account_ids.sql", import.meta.url), "utf8"));
+    await who(a);
+    const [{ short_login_id: shortA }] = (await db.query("select short_login_id from public.suiteky_accounts")).rows;
+    assert.match(shortA, /^SK-[2-9A-HJ-NP-Z]{7}$/);
     await assert.rejects(db.query("select * from public.suiteky_id_login_target($1)", [loginA]), { code: "42501" });
     await assert.rejects(db.query("insert into public.suiteky_accounts (owner_id, login_id) values ($1, $2)", [b, loginA]), { code: "42501" });
     await add(a);
@@ -53,8 +58,10 @@ test("PostgreSQL limits reads and writes to each verified account and rejects st
     await who(b);
     assert.deepEqual((await db.query("select login_id from public.suiteky_accounts")).rows, []);
     await db.query("insert into public.suiteky_accounts (owner_id) values ($1)", [b]);
-    const [{ login_id: loginB }] = (await db.query("select login_id from public.suiteky_accounts")).rows;
+    const [{ login_id: loginB, short_login_id: shortB }] = (await db.query("select login_id, short_login_id from public.suiteky_accounts")).rows;
     assert.notEqual(loginA, loginB);
+    assert.match(shortB, /^SK-[2-9A-HJ-NP-Z]{7}$/);
+    assert.notEqual(shortA, shortB);
     assert.deepEqual(await ids(), []);
     assert.deepEqual((await update(a, 2)).rows, []);
     await add(b);
@@ -75,9 +82,10 @@ test("PostgreSQL limits reads and writes to each verified account and rejects st
 
     await db.exec("set role service_role");
     const resolve = async id => (await db.query("select * from public.suiteky_id_login_target($1)", [id])).rows[0];
-    for (let i = 0; i < 8; i++) assert.deepEqual(await resolve(loginA), { owner_id: a, allowed: true });
+    for (let i = 0; i < 8; i++) assert.deepEqual(await resolve(i % 2 ? loginA : shortA), { owner_id: a, allowed: true });
     assert.deepEqual(await resolve(loginA), { owner_id: a, allowed: false });
-    assert.deepEqual(await resolve(loginB), { owner_id: b, allowed: true });
+    assert.deepEqual(await resolve(shortA), { owner_id: a, allowed: false });
+    assert.deepEqual(await resolve(shortB), { owner_id: b, allowed: true });
     assert.deepEqual(await resolve("SK-00000000000000"), { owner_id: null, allowed: false });
   } finally {
     await db.close();
