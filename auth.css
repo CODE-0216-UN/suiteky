@@ -109,7 +109,6 @@
   padding: clamp(26px, 5vw, 70px);
 }
 .auth-card-body { width: min(100%, 402px); min-width: 0; }
-.auth-mobile-logo { display: none; }
 .auth-card h1 {
   margin: 0 0 24px;
   color: var(--auth-title);
@@ -173,6 +172,8 @@
   font-weight: 700;
 }
 .auth-card .button.primary:hover { background: var(--auth-action-hover); }
+.auth-card .button.primary:active:not(:disabled) { filter: brightness(.91); }
+.auth-card .button.primary:disabled { cursor: wait; }
 .auth-form .form-help { margin-top: -6px; color: var(--auth-quiet); }
 .auth-links, .auth-account-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 13px; }
 .auth-account-links { justify-content: space-between; color: var(--auth-quiet); font-size: .86rem; }
@@ -229,13 +230,65 @@
 [data-theme="dark"] .google-mark .google-mark-dark { display: block; }
 
 @media (max-width: 740px) {
-  .auth-screen { padding: 16px; padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
-  .auth-shell { display: block; width: min(100%, 464px); min-height: 0; border-radius: 24px; }
-  .auth-brand-panel { display: none; }
-  .auth-card { padding: clamp(22px, 6vw, 34px); }
-  .auth-mobile-logo { display: block; width: 48px; height: 48px; margin-bottom: 19px; border-radius: 12px; }
-  .auth-card h1 { margin-bottom: 20px; }
-  .auth-field-heading .auth-link { min-height: 33px; }
+  .auth-screen { padding: 24px; }
+  .auth-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    width: min(100%, 486px);
+    min-height: 0;
+    border-radius: 26px;
+    background: #0d2b23;
+  }
+  .auth-brand-panel {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(14px, 5vw, 23px);
+    padding: 26px clamp(20px, 6vw, 34px) 30px;
+    background: radial-gradient(ellipse at 15% 0%, #245b46, transparent 85%), #0d2b23;
+  }
+  .auth-brand-panel::before { background-size: 23px 23px; }
+  .auth-brand-art { width: clamp(76px, 23vw, 100px); }
+  .auth-brand-art::before { inset: -5px; border-radius: 17px; }
+  .auth-brand-art::after { display: none; }
+  .auth-logo { border-radius: 12px; box-shadow: none; }
+  .auth-brand-copy { text-align: start; }
+  .auth-brand-copy h2 { font-size: clamp(1rem, 4.5vw, 1.25rem); line-height: 1.24; }
+  .auth-brand-copy p { margin-top: 5px; font-size: .83rem; line-height: 1.42; }
+  .auth-card {
+    align-items: start;
+    padding: 26px clamp(20px, 6vw, 34px) max(22px, env(safe-area-inset-bottom));
+    border-radius: 26px 26px 0 0;
+    background: var(--auth-card);
+  }
+  .auth-card h1 { margin-bottom: 20px; font-size: clamp(1.64rem, 6vw, 2.12rem); }
+  .auth-content, .auth-form { gap: 14px; }
+  .auth-card .form-field input { min-height: 54px; }
+  .auth-card .button { min-height: 52px; }
+  .auth-field-heading { align-items: center; }
+  .auth-field-heading .auth-link, .auth-card .auth-link, .auth-password-toggle { min-height: 44px; }
+  .auth-account-links { display: grid; justify-content: stretch; justify-items: center; gap: 3px; }
+  .auth-card .auth-create-account {
+    justify-content: center;
+    width: 100%;
+    border: 1px solid var(--auth-input-line);
+    border-radius: 11px;
+    font-size: .94rem;
+  }
+  .auth-create-account:hover { background: var(--mint); text-decoration: none; }
+  .auth-credit { margin-top: 9px; padding-top: 14px; }
+}
+
+@media (max-width: 500px) {
+  .auth-screen { place-items: stretch; padding: 0; }
+  .auth-shell { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .auth-brand-panel {
+    padding-top: max(23px, calc(env(safe-area-inset-top) + 10px));
+    padding-inline: max(22px, env(safe-area-inset-left)) max(22px, env(safe-area-inset-right));
+  }
+  .auth-card {
+    padding-inline: max(22px, env(safe-area-inset-left)) max(22px, env(safe-area-inset-right));
+  }
 }
 
 .cloud-bar { padding: 6px 24px; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--divider); background: var(--surface); font-size: .8rem; color: var(--muted); }

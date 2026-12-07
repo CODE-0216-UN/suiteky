@@ -168,7 +168,7 @@ function screen(name, notice = "", error = false) {
             <span>${phrase("Continue with Google", "Google দিয়ে চালিয়ে যাও")}</span>
           </button>
         </div>`
-        + `<div class="auth-account-links"><p>${phrase("New to SUITEKY?", "SUITEKY-তে নতুন?")} ${action("signup", "Create account", "অ্যাকাউন্ট তৈরি করো")}</p>${action("confirm", "Verify email", "ইমেইল যাচাই করো")}</div>`;
+        + `<div class="auth-account-links">${action("signup", "Create account", "অ্যাকাউন্ট তৈরি করো", "auth-link auth-create-account")}${action("confirm", "Verify email", "ইমেইল যাচাই করো")}</div>`;
       break;
     case "signup":
       detail = phrase("Your email address is your sign-in ID.", "ইমেইল ঠিকানাই তোমার লগইন আইডি।");
@@ -367,12 +367,16 @@ content.addEventListener("submit", async event => {
   const passwordToggle = event.target.querySelector("[data-password-toggle]");
   if (passwordToggle) setPasswordVisibility(passwordToggle, false);
   const data = new FormData(event.target);
+  const submitButton = event.target.querySelector('button[type="submit"]');
+  const submitLabel = submitButton.textContent;
+  submitButton.textContent = name === "login" ? phrase("Signing in…", "লগইন হচ্ছে…") : phrase("Please wait…", "অপেক্ষা করো…");
   setBusy(true);
   try {
     await send(name, data);
   } catch (error) {
     notify(failure(error, phrase("The request could not be completed. Try again.", "রিকোয়েস্ট শেষ হয়নি। আবার চেষ্টা করো।")), true);
   } finally {
+    submitButton.textContent = submitLabel;
     setBusy(false);
   }
 });
