@@ -13,6 +13,7 @@ test("PostgreSQL limits reads and writes to each verified account and rejects st
     await db.exec(`
       create role anon;
       create role authenticated;
+      create role service_role bypassrls;
       create schema auth;
       create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
       create function auth.uid() returns uuid language sql stable
@@ -24,6 +25,7 @@ test("PostgreSQL limits reads and writes to each verified account and rejects st
         ('${c}', 'c@example.test', null);
     `);
     await db.exec(await readFile(new URL("../supabase/001_suiteky.sql", import.meta.url), "utf8"));
+    await db.exec(await readFile(new URL("../supabase/002_suiteky_account_ids.sql", import.meta.url), "utf8"));
 
     const who = async id => {
       await db.exec("set role authenticated");
@@ -36,6 +38,12 @@ test("PostgreSQL limits reads and writes to each verified account and rejects st
     );
 
     await who(a);
+    await db.query("insert into public.suiteky_accounts (owner_id) values ($1)", [a]);
+    await db.query("insert into public.suiteky_accounts (owner_id) values ($1) on conflict (owner_id) do nothing", [a]);
+    const [{ login_id: loginA }] = (await db.query("select login_id from public.suiteky_accounts")).rows;
+    assert.match(loginA, /^SK-[0-9A-F]{14}$/);
+    await assert.rejects(db.query("select * from public.suiteky_id_login_target($1)", [loginA]), { code: "42501" });
+    await assert.rejects(db.query("insert into public.suiteky_accounts (owner_id, login_id) values ($1, $2)", [b, loginA]), { code: "42501" });
     await add(a);
     assert.deepEqual(await ids(), [a]);
     await assert.rejects(add(b), { code: "42501" });
@@ -43,6 +51,10 @@ test("PostgreSQL limits reads and writes to each verified account and rejects st
     assert.deepEqual((await update(a, 1)).rows, []);
 
     await who(b);
+    assert.deepEqual((await db.query("select login_id from public.suiteky_accounts")).rows, []);
+    await db.query("insert into public.suiteky_accounts (owner_id) values ($1)", [b]);
+    const [{ login_id: loginB }] = (await db.query("select login_id from public.suiteky_accounts")).rows;
+    assert.notEqual(loginA, loginB);
     assert.deepEqual(await ids(), []);
     assert.deepEqual((await update(a, 2)).rows, []);
     await add(b);
@@ -51,12 +63,22 @@ test("PostgreSQL limits reads and writes to each verified account and rejects st
     await assert.rejects(db.query("delete from public.suiteky_ledgers"), { code: "42501" });
 
     await who(c);
+    await assert.rejects(db.query("insert into public.suiteky_accounts (owner_id) values ($1)", [c]), { code: "42501" });
     assert.deepEqual(await ids(), []);
     await assert.rejects(add(c), { code: "42501" });
 
     await db.exec("set role anon");
     await assert.rejects(ids(), { code: "42501" });
     await assert.rejects(add(c), { code: "42501" });
+    await assert.rejects(db.query("select login_id from public.suiteky_accounts"), { code: "42501" });
+    await assert.rejects(db.query("select * from public.suiteky_id_login_target($1)", [loginA]), { code: "42501" });
+
+    await db.exec("set role service_role");
+    const resolve = async id => (await db.query("select * from public.suiteky_id_login_target($1)", [id])).rows[0];
+    for (let i = 0; i < 8; i++) assert.deepEqual(await resolve(loginA), { owner_id: a, allowed: true });
+    assert.deepEqual(await resolve(loginA), { owner_id: a, allowed: false });
+    assert.deepEqual(await resolve(loginB), { owner_id: b, allowed: true });
+    assert.deepEqual(await resolve("SK-00000000000000"), { owner_id: null, allowed: false });
   } finally {
     await db.close();
   }
