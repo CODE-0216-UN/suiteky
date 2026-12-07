@@ -13,8 +13,9 @@ export function forgetDeviceMarker() {
 export async function forgetBrowser() {
   const device = rememberedDevice();
   if (!device) return;
-  await browserSession("forget", { device });
-  localStorage.removeItem(restoreHint);
+  const result = await browserSession("forget", { device });
+  const hint = localStorage.getItem(restoreHint);
+  if (result?.forgotten && (hint === device || hint === "1")) localStorage.removeItem(restoreHint);
   forgetDeviceMarker();
 }
 
@@ -37,19 +38,42 @@ export async function rememberBrowser(session) {
   const saved = await browserSession("remember", { refreshToken: session.refresh_token });
   if (!saved?.device) throw new Error("Could not remember this browser");
   sessionStorage.setItem(deviceKey, saved.device);
-  localStorage.setItem(restoreHint, "1");
+  localStorage.setItem(restoreHint, saved.device);
 }
 
 export async function restoreBrowser(supabase) {
-  if (localStorage.getItem(restoreHint) !== "1") return null;
+  const hint = localStorage.getItem(restoreHint);
+  if (!hint) return null;
   const restored = await browserSession("restore");
   if (!restored) {
-    localStorage.removeItem(restoreHint);
+    if (localStorage.getItem(restoreHint) === hint) localStorage.removeItem(restoreHint);
+    forgetDeviceMarker();
     return null;
   }
   const { device, access_token, refresh_token } = restored;
   const { data, error } = await supabase.auth.setSession({ access_token, refresh_token });
   if (error || !data.session) return null;
   sessionStorage.setItem(deviceKey, device);
+  if (localStorage.getItem(restoreHint) === hint) localStorage.setItem(restoreHint, device);
   return data.session;
+}
+
+export async function fetchWithDeviceRefresh(input, init) {
+  const device = rememberedDevice();
+  const response = await fetch(input, init);
+  if (!device || !response.ok) return response;
+  const requestUrl = new URL(input instanceof Request ? input.url : input, location.href);
+  if (requestUrl.pathname !== "/auth/v1/token" || requestUrl.searchParams.get("grant_type") !== "refresh_token") return response;
+
+  // Mirror only a refresh made by this tab, not auth events broadcast by other tabs.
+  try {
+    const { refresh_token: previousRefreshToken } = JSON.parse(init.body);
+    const copy = response.clone();
+    void copy.json().then(({ refresh_token: refreshToken }) => {
+      if (refreshToken !== previousRefreshToken && rememberedDevice() === device) {
+        return browserSession("update", { device, previousRefreshToken, refreshToken });
+      }
+    }).catch(() => {});
+  } catch {}
+  return response;
 }

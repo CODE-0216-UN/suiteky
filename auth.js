@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { createLedgerStorage, ledgerDatabase, preferencesKey, readPreferencesString, setLedgerStorage } from "./ledger-storage.js";
-import { browserSession, forgetBrowser, forgetDeviceMarker, rememberBrowser, rememberedDevice, restoreBrowser } from "./remember-browser.js";
+import { fetchWithDeviceRefresh, forgetBrowser, forgetDeviceMarker, rememberBrowser, rememberedDevice, restoreBrowser } from "./remember-browser.js";
 import "./pwa.js";
 
 const view = document.querySelector("#auth-screen");
@@ -24,6 +24,7 @@ const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? "";
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? "";
 const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(url) && /^sb_publishable_[\w-]+$/.test(key);
 const supabase = configured ? createClient(url, key, {
+  global: { fetch: fetchWithDeviceRefresh },
   auth: {
     storage: authStorage(),
     flowType: "pkce",
@@ -89,12 +90,14 @@ const labels = {
   confirm: ["Verify your email", "ইমেইল যাচাই করো"],
   request: ["Reset your password", "পাসওয়ার্ড রিসেট করো"],
   "check-email": ["Check your email", "ইমেইল দেখো"],
+  "check-verification": ["Check your email", "ইমেইল দেখো"],
   recover: ["Enter the reset code", "রিসেট কোড লিখো"],
   password: ["Set a new password", "নতুন পাসওয়ার্ড দাও"],
   reauth: ["Confirm your Google account", "Google অ্যাকাউন্টটি নিশ্চিত করো"],
   finish: ["Password changed", "পাসওয়ার্ড বদলেছে"],
   blocked: ["Your ledger could not open", "হিসাব খোলা যায়নি"],
   expired: ["Your session ended", "সেশনের মেয়াদ শেষ"],
+  resume: ["Couldn’t restore your sign-in", "আগের লগইন চালু করা যায়নি"],
 };
 const field = (label, attrs) => `<label class="form-field">${label}<input ${attrs} required></label>`;
 const emailField = (credential = false) => field(phrase("Email address", "ইমেইল ঠিকানা"),
@@ -228,7 +231,7 @@ function screen(name, notice = "", error = false) {
       body = form("signup", emailField(true) + passwordField(true) + passwordHint(), "Send verification email", "যাচাইয়ের ইমেইল পাঠাও") + links(back());
       break;
     case "confirm":
-      detail = phrase("Use the latest email. Enter its code or open its verification link in the same browser.", "সবশেষ ইমেইলটি দেখো। কোড লিখো অথবা একই ব্রাউজারে যাচাইয়ের লিংক খোলো।");
+      detail = phrase("If the latest verification email includes a code, enter it below.", "সবশেষ যাচাইয়ের ইমেইলে কোড থাকলে নিচে লেখো।");
       body = form("confirm", emailField() + codeField(), "Verify email", "ইমেইল যাচাই করো")
         + links(action("resend", "Resend verification email", "যাচাইয়ের ইমেইল আবার পাঠাও"), back());
       break;
@@ -238,11 +241,18 @@ function screen(name, notice = "", error = false) {
         + links(action("recover", "I already have a code", "আমার কাছে কোড আছে"), back());
       break;
     case "check-email":
-      detail = phrase("If this address can receive reset email, check the inbox and spam folder. Open the latest reset link in this browser to set a new password.", "এই ঠিকানায় রিসেট ইমেইল পাঠানো সম্ভব হলে ইনবক্স ও স্প্যাম ফোল্ডার দেখো। নতুন পাসওয়ার্ড দিতে এই ব্রাউজারেই সবশেষ রিসেট লিংকটি খোলো।");
-      body = `<p class="auth-email-address"></p>` + links(
-        action("request", "Change email or try again", "ইমেইল বদলাও বা আবার চেষ্টা করো"),
-        action("recover", "Use a reset code", "রিসেট কোড ব্যবহার করো"), back());
+    case "check-verification": {
+      const reset = name === "check-email";
+      detail = reset
+        ? phrase("If this address can receive reset email, check the inbox and spam folder. Open the latest reset link in this browser to set a new password.", "এই ঠিকানায় রিসেট ইমেইল পাঠানো সম্ভব হলে ইনবক্স ও স্প্যাম ফোল্ডার দেখো। নতুন পাসওয়ার্ড দিতে এই ব্রাউজারেই সবশেষ রিসেট লিংকটি খোলো।")
+        : phrase("If a verification email can be sent to this address, check the inbox and spam folder. Open the latest verification link in this browser.", "এই ঠিকানায় যাচাইয়ের ইমেইল পাঠানো সম্ভব হলে ইনবক্স ও স্প্যাম ফোল্ডার দেখো। এই ব্রাউজারেই সবশেষ যাচাইয়ের লিংকটি খোলো।");
+      body = `<p class="auth-email-address"></p>` + (reset
+        ? links(action("request", "Change email or try again", "ইমেইল বদলাও বা আবার চেষ্টা করো"),
+          action("recover", "Use a reset code", "রিসেট কোড ব্যবহার করো"), back())
+        : links(action("resend", "Resend verification email", "যাচাইয়ের ইমেইল আবার পাঠাও"),
+          action("confirm", "Use a verification code", "যাচাইয়ের কোড ব্যবহার করো"), back()));
       break;
+    }
     case "reauth":
       detail = phrase("Choose the Google account linked to this ledger before setting a password.", "পাসওয়ার্ড দেওয়ার আগে এই হিসাবের সঙ্গে যুক্ত Google অ্যাকাউন্টটি বেছে নাও।");
       body = googleButton("google-password") + links(back(), action("request", "Use email recovery", "ইমেইল দিয়ে রিসেট করো"));
@@ -267,6 +277,11 @@ function screen(name, notice = "", error = false) {
     case "expired":
       body = (storage?.isDirty() ? action("backup", "Download unsaved ledger", "সেভ না হওয়া হিসাব ডাউনলোড করো", "button quiet") : "")
         + links(action("reopen", "Sign in again", "আবার লগইন করো"));
+      break;
+    case "resume":
+      detail = phrase("Check your connection and try again to reopen your ledger.", "হিসাব খুলতে ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করো।");
+      body = action("reopen", "Try again", "আবার চেষ্টা করো", "button primary")
+        + links(action("login", "Go to sign in", "লগইন পেজে যাও"));
       break;
   }
   content.innerHTML = body;
@@ -372,7 +387,7 @@ async function openLedger() {
     app.hidden = false;
     paintSync(storage.status());
   } catch {
-    screen("blocked", phrase("Check your connection and try again. If this is a new deployment, apply the database migration.", "ইন্টারনেট দেখে আবার চেষ্টা করো। নতুন ডিপ্লয় হলে ডাটাবেস মাইগ্রেশন চালাও।"), true);
+    screen("blocked", phrase("Check your connection and try again.", "ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করো।"), true);
   }
 }
 
@@ -443,7 +458,7 @@ async function send(actionName, data) {
         return openLedger();
       }
       if (result.error.code === "email_not_confirmed") {
-        return screen("confirm", phrase("Verify your email before signing in.", "লগইনের আগে ইমেইল যাচাই করো।"), true);
+        return screen("check-verification", phrase("Verify your email before signing in.", "লগইনের আগে ইমেইল যাচাই করো।"), true);
       }
       return notify(failure(result.error, phrase("Sign-in failed. Check your sign-in ID and password.", "লগইন হয়নি। আইডি বা ইমেইল এবং পাসওয়ার্ড দেখে আবার চেষ্টা করো।")), true);
     case "signup":
@@ -458,7 +473,7 @@ async function send(actionName, data) {
           : phrase("Could not start signup. Try again later.", "সাইনআপ শুরু হয়নি। পরে আবার চেষ্টা করো।");
         return notify(failure(result.error, fallback), true);
       }
-      return screen("confirm", phrase("Check your inbox and spam folder for the verification email.", "যাচাইয়ের ইমেইলের জন্য ইনবক্স ও স্প্যাম ফোল্ডার দেখো।"));
+      return screen("check-verification");
     case "confirm":
     case "recover":
       result = await supabase.auth.verifyOtp({ email, token: String(data.get("code")).trim(), type: actionName === "confirm" ? "email" : "recovery" });
@@ -547,12 +562,12 @@ content.addEventListener("click", async event => {
     } else if (name === "google") {
       await signInWithGoogle(content.querySelector('input[name="remember"]').checked);
     } else if (name === "resend") {
-      if (!email || !field.validity.valid) {
+      if (!email || (field && !field.validity.valid)) {
         notify(phrase("Enter your email address first.", "আগে ইমেইল ঠিকানা লিখো।"), true);
       } else {
         const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: home } });
         if (error) throw error;
-        notify(phrase("If this signup is eligible, we’ll send another verification email.", "এই অ্যাকাউন্টের জন্য সম্ভব হলে আবার যাচাইয়ের ইমেইল পাঠাব।"));
+        screen("check-verification", phrase("If this signup is eligible, we’ll send another verification email.", "এই অ্যাকাউন্টের জন্য সম্ভব হলে আবার যাচাইয়ের ইমেইল পাঠাব।"));
       }
     } else if (name === "back") {
       if (resetFromAccount && storage) {
@@ -645,10 +660,7 @@ async function start() {
   if (!supabase) return screen("setup");
   screen("waiting");
 
-  supabase.auth.onAuthStateChange((event, session) => {
-    if (event === "TOKEN_REFRESHED" && session && rememberedDevice()) {
-      void browserSession("update", { device: rememberedDevice(), refreshToken: session.refresh_token }).catch(() => {});
-    }
+  supabase.auth.onAuthStateChange(event => {
     if (event !== "SIGNED_OUT" || !user) return;
     // The SDK also broadcasts events from other tabs. Confirm this tab lost its session.
     queueMicrotask(async () => {
@@ -693,7 +705,14 @@ async function start() {
     }
   }
   const { data } = await supabase.auth.getSession();
-  const activeSession = data.session ?? (callback ? null : await restoreBrowser(supabase).catch(() => null));
+  let activeSession = data.session;
+  if (!activeSession && !callback) {
+    try {
+      activeSession = await restoreBrowser(supabase);
+    } catch {
+      return screen("resume");
+    }
+  }
   if (!activeSession) {
     sessionStorage.removeItem(recoveryKey);
     return screen("login");
