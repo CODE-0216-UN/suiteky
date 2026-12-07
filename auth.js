@@ -105,20 +105,20 @@ function screen(name, notice = "", error = false) {
       break;
     case "signup":
       detail = phrase("Your email address is your sign-in ID.", "ইমেইল ঠিকানাই তোমার লগইন আইডি।");
-      body = form("signup", emailField() + passwordField(true) + passwordHint(), "Send verification code", "যাচাই কোড পাঠাও") + links(back());
+      body = form("signup", emailField() + passwordField(true) + passwordHint(), "Send verification email", "যাচাইয়ের ইমেইল পাঠাও") + links(back());
       break;
     case "confirm":
-      detail = phrase("Enter the code from your signup email.", "সাইনআপ ইমেইলের কোডটি লিখো।");
+      detail = phrase("Enter the code from your email, or open its verification link in this tab.", "ইমেইলের কোডটি লিখো, অথবা এই ট্যাবে যাচাইয়ের লিংক খোলো।");
       body = form("confirm", emailField() + codeField(), "Verify email", "ইমেইল যাচাই করো")
-        + links(action("resend", "Send a new code", "নতুন কোড পাঠাও"), back());
+        + links(action("resend", "Resend verification email", "যাচাইয়ের ইমেইল আবার পাঠাও"), back());
       break;
     case "request":
-      detail = phrase("We’ll send a code to the email linked to your account.", "অ্যাকাউন্টের ইমেইলে একটি কোড পাঠানো হবে।");
-      body = form("request", emailField(), "Send reset code", "রিসেট কোড পাঠাও")
+      detail = phrase("We’ll send password reset instructions to your email.", "পাসওয়ার্ড রিসেট করার নির্দেশনা তোমার ইমেইলে পাঠাব।");
+      body = form("request", emailField(), "Send reset email", "রিসেট ইমেইল পাঠাও")
         + links(action("recover", "I already have a code", "আমার কাছে কোড আছে"), back());
       break;
     case "recover":
-      detail = phrase("Enter the code from your password reset email.", "পাসওয়ার্ড রিসেট ইমেইলের কোডটি লিখো।");
+      detail = phrase("Enter the code from your email, or open its reset link in this tab.", "ইমেইলের কোডটি লিখো, অথবা এই ট্যাবে রিসেটের লিংক খোলো।");
       body = form("recover", emailField() + codeField(), "Verify reset code", "রিসেট কোড যাচাই করো")
         + links(action("request", "Request a new code", "নতুন কোড চাও"), back());
       break;
@@ -257,7 +257,7 @@ async function send(actionName, data) {
           : phrase("Could not start signup. Try again later.", "সাইনআপ শুরু হয়নি। পরে আবার চেষ্টা করো।");
         return notify(failure(result.error, fallback), true);
       }
-      return screen("confirm", phrase("Check your inbox and spam folder for a code.", "কোডের জন্য ইনবক্স ও স্প্যাম ফোল্ডার দেখো।"));
+      return screen("confirm", phrase("Check your inbox and spam folder for the verification email.", "যাচাইয়ের ইমেইলের জন্য ইনবক্স ও স্প্যাম ফোল্ডার দেখো।"));
     case "confirm":
     case "recover":
       result = await supabase.auth.verifyOtp({ email, token: String(data.get("code")).trim(), type: actionName === "confirm" ? "email" : "recovery" });
@@ -271,7 +271,7 @@ async function send(actionName, data) {
     case "request":
       result = await supabase.auth.resetPasswordForEmail(email, options);
       if (result.error) return notify(failure(result.error, phrase("The request could not be sent. Try again later.", "রিকোয়েস্ট পাঠানো যায়নি। পরে আবার চেষ্টা করো।")), true);
-      return screen("recover", phrase("If this email can receive a reset code, you’ll get it shortly.", "এই ইমেইলে রিসেট কোড পাঠানো সম্ভব হলে কিছুক্ষণের মধ্যে পাবে।"));
+      return screen("recover", phrase("If this account can receive a reset email, it will arrive shortly.", "অ্যাকাউন্টে রিসেট ইমেইল পাঠানো সম্ভব হলে কিছুক্ষণের মধ্যেই পাবে।"));
     case "password":
       result = await supabase.auth.updateUser({ password });
       if (result.error) {
@@ -316,7 +316,7 @@ content.addEventListener("click", async event => {
       } else {
         const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: home } });
         if (error?.status === 429) throw error;
-        notify(phrase("If this signup is eligible, we’ll send another code.", "এই অ্যাকাউন্টের জন্য সম্ভব হলে আরেকটি কোড পাঠানো হবে।"));
+        notify(phrase("If this signup is eligible, we’ll send another verification email.", "এই অ্যাকাউন্টের জন্য সম্ভব হলে আবার যাচাইয়ের ইমেইল পাঠাব।"));
       }
     } else if (name === "back") {
       if (resetFromAccount && storage) {
@@ -384,7 +384,7 @@ window.addEventListener("beforeunload", event => {
 
 async function start() {
   const params = new URLSearchParams(location.search);
-  const callback = params.has("code") || params.has("error") || params.has("error_code") || params.has("error_description");
+  const callback = params.has("code") || params.has("error") || params.has("error_code") || params.has("error_description") || params.has("sb_flow_id");
   if (callback) history.replaceState(null, "", "/" + location.hash);
   if (!supabase) return screen("setup");
   screen("waiting");
@@ -402,9 +402,16 @@ async function start() {
 
   if (callback) {
     const code = params.get("code");
-    const result = code && !params.has("error") ? await supabase.auth.exchangeCodeForSession(code) : null;
+    const flowId = params.get("sb_flow_id");
+    const result = code && !params.has("error")
+      ? await supabase.auth.exchangeCodeForSession(code, flowId === null ? undefined : { flowId })
+      : null;
     if (!result?.data.session || result.error) {
-      return screen("login", phrase("Google sign-in could not finish. Try again in this tab.", "Google লগইন শেষ হয়নি। এই ট্যাবে আবার চেষ্টা করো।"), true);
+      return screen("login", phrase("This link could not be completed. Start again in this tab.", "এই লিংকের কাজ শেষ হয়নি। এই ট্যাবে আবার শুরু করো।"), true);
+    }
+    if (result.data.redirectType === "recovery") {
+      sessionStorage.setItem(recoveryKey, result.data.session.user.id);
+      return screen("password");
     }
   }
   const { data } = await supabase.auth.getSession();
