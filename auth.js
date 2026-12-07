@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createLedgerStorage, ledgerDatabase, preferencesKey, readPreferencesString, setLedgerStorage } from "./ledger-storage.js";
 import { fetchWithDeviceRefresh, forgetBrowser, forgetDeviceMarker, rememberBrowser, rememberedDevice, restoreBrowser } from "./remember-browser.js";
 import "./pwa.js";
+import "./guide.js";
 
 const view = document.querySelector("#auth-screen");
 const app = document.querySelector("#ledger-app");
@@ -87,7 +88,8 @@ const labels = {
   setup: ["SUITEKY setup needed", "SUITEKY সেটআপ বাকি"],
   login: ["Sign in to SUITEKY", "SUITEKY-তে লগইন"],
   signup: ["Create an account", "অ্যাকাউন্ট তৈরি করো"],
-  confirm: ["Verify your email", "ইমেইল যাচাই করো"],
+  "verify-start": ["Verify your email", "ইমেইল যাচাই করো"],
+  confirm: ["Enter your verification code", "যাচাইয়ের কোড লেখো"],
   request: ["Reset your password", "পাসওয়ার্ড রিসেট করো"],
   "check-email": ["Check your email", "ইমেইল দেখো"],
   "check-verification": ["Check your email", "ইমেইল দেখো"],
@@ -115,7 +117,7 @@ function passwordField(fresh) {
   </div>`;
 }
 const codeField = () => field(phrase("Email code", "ইমেইল কোড"),
-  'type="text" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6,10}" maxlength="10"');
+  'type="text" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9০-৯]{6,10}" maxlength="10"');
 const submit = (en, bn) => `<button class="button primary" type="submit">${phrase(en, bn)}</button>`;
 const action = (name, en, bn, style = "auth-link") => `<button class="${style}" type="button" data-auth="${name}">${phrase(en, bn)}</button>`;
 const form = (name, fields, en, bn) => `<form class="auth-form" data-auth-form="${name}">${fields}${submit(en, bn)}</form>`;
@@ -218,17 +220,23 @@ function screen(name, notice = "", error = false) {
       detail = phrase("Connect a Supabase project to enable accounts.", "অ্যাকাউন্ট চালু করতে Supabase প্রজেক্ট সংযুক্ত করো।");
       break;
     case "login":
+      detail = phrase("Use your SUITEKY password with your ID or email.", "আইডি বা ইমেইলের সঙ্গে SUITEKY-এর পাসওয়ার্ড ব্যবহার করো।");
       body = `<div class="auth-alternative" hidden>${googleButton("google")}
           <div class="auth-divider">${phrase("or sign in with a password", "অথবা পাসওয়ার্ড দিয়ে লগইন করো")}</div>
         </div>`
         + form("login", loginField() + passwordField(false) + `<label class="auth-remember">
           <input type="checkbox" name="remember">${phrase("Keep me signed in on this device", "এই ডিভাইসে লগইন রাখা হোক")}</label>`, "Sign in", "লগইন করো")
-        + `<div class="auth-account-links">${action("request", "Forgot password?", "পাসওয়ার্ড ভুলে গেছ?")}${action("confirm", "Verify email", "ইমেইল যাচাই করো")}</div>
+        + `<div class="auth-account-links">${action("request", "Forgot password?", "পাসওয়ার্ড ভুলে গেছ?")}${action("verify-start", "Verify email", "ইমেইল যাচাই করো")}</div>
           ${action("signup", "Create account", "অ্যাকাউন্ট তৈরি করো", "auth-link auth-create-account")}`;
       break;
     case "signup":
-      detail = phrase("Your email address is your sign-in ID.", "ইমেইল ঠিকানাই তোমার লগইন আইডি।");
+      detail = phrase("Set a password for SUITEKY. After creating the account, check your email for the verification link.", "SUITEKY-এর জন্য পাসওয়ার্ড দাও। অ্যাকাউন্ট তৈরি হলে ইমেইলে যাচাইয়ের লিংক দেখো।");
       body = form("signup", emailField(true) + passwordField(true) + passwordHint(), "Send verification email", "যাচাইয়ের ইমেইল পাঠাও") + links(back());
+      break;
+    case "verify-start":
+      detail = phrase("Enter the address you signed up with to request a verification email.", "যে ইমেইল দিয়ে অ্যাকাউন্ট খুলেছ, যাচাইয়ের ইমেইল পেতে সেটি লেখো।");
+      body = form("verify-start", emailField(), "Send verification email", "যাচাইয়ের ইমেইল পাঠাও")
+        + links(action("confirm", "I have a code", "আমার কাছে কোড আছে"), back());
       break;
     case "confirm":
       detail = phrase("If the latest verification email includes a code, enter it below.", "সবশেষ যাচাইয়ের ইমেইলে কোড থাকলে নিচে লেখো।");
@@ -250,6 +258,7 @@ function screen(name, notice = "", error = false) {
         ? links(action("request", "Change email or try again", "ইমেইল বদলাও বা আবার চেষ্টা করো"),
           action("recover", "Use a reset code", "রিসেট কোড ব্যবহার করো"), back())
         : links(action("resend", "Resend verification email", "যাচাইয়ের ইমেইল আবার পাঠাও"),
+          action("verify-start", "Change email", "ইমেইল বদলাও"),
           action("confirm", "Use a verification code", "যাচাইয়ের কোড ব্যবহার করো"), back()));
       break;
     }
@@ -296,6 +305,9 @@ function screen(name, notice = "", error = false) {
   language.hidden = name !== "login";
   language.value = document.documentElement.lang;
   language.setAttribute("aria-label", phrase("Language", "ভাষা"));
+  const guide = document.querySelector("#auth-guide");
+  guide.hidden = name === "waiting";
+  guide.textContent = phrase("App guide", "ব্যবহার গাইড");
   description.hidden = !detail;
   description.textContent = detail;
   syncGoogleOption();
@@ -474,9 +486,17 @@ async function send(actionName, data) {
         return notify(failure(result.error, fallback), true);
       }
       return screen("check-verification");
+    case "verify-start": {
+      const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: home } });
+      if (error) return notify(failure(error, phrase("Could not send the verification email. Try again later.", "যাচাইয়ের ইমেইল পাঠানো যায়নি। পরে আবার চেষ্টা করো।")), true);
+      return screen("check-verification");
+    }
     case "confirm":
     case "recover":
-      result = await supabase.auth.verifyOtp({ email, token: String(data.get("code")).trim(), type: actionName === "confirm" ? "email" : "recovery" });
+      result = await supabase.auth.verifyOtp({
+        email, token: String(data.get("code")).trim().replace(/[০-৯]/g, digit => "০১২৩৪৫৬৭৮৯".indexOf(digit)),
+        type: actionName === "confirm" ? "email" : "recovery"
+      });
       if (result.error || !result.data?.session) {
         return notify(failure(result.error, phrase("That code could not be verified. Check the latest code or request a new one.", "কোড যাচাই হয়নি। সবশেষ কোডটি দেখো বা নতুন কোড চাও।")), true);
       }

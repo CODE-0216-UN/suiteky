@@ -1,4 +1,4 @@
-import { categories, kinds, wallets } from "./model.js";
+import { categories, indexGroupRecords, kinds, validBorrowedRepayments, wallets } from "./model.js";
 import { billFrequencies } from "./planning.js";
 
 const backupFormat = "suiteky-backup";
@@ -10,6 +10,8 @@ const walletIds = wallets.map(wallet => wallet.id);
 const groupForKind = {
   lend: "loan",
   "loan-back": "loan",
+  borrow: "borrowed-loan",
+  "loan-pay": "borrowed-loan",
   "market-pay": "market",
   "market-in": "market",
   "market-back": "market",
@@ -92,9 +94,10 @@ export function parseLedgerBackup(contents) {
   const groups = data.groups.map(group => {
     verify(object(group) && identifier(group.id) && !groupTypes.has(group.id));
     verify(["loan", "market", "invest"].includes(group.type) && text(group.name, 80) && dateOnly(group.date));
-    groupTypes.set(group.id, group.type);
     const { id, type, name, date } = group;
-    if (!Object.hasOwn(group, "values")) return { id, type, name, date };
+    verify(!Object.hasOwn(group, "borrowed") || (type === "loan" && group.borrowed === true));
+    groupTypes.set(id, group.borrowed ? "borrowed-loan" : type);
+    if (!Object.hasOwn(group, "values")) return { id, type, name, date, ...(group.borrowed ? { borrowed: true } : {}) };
     verify(type === "invest" && Array.isArray(group.values) && group.values.length <= maxRecords);
     const values = group.values.map(point => {
       verify(object(point) && dateOnly(point.date) && amount(point.amount));
@@ -134,6 +137,14 @@ export function parseLedgerBackup(contents) {
     }
     return clean;
   });
+
+  const records = indexGroupRecords({ transactions });
+  for (const group of groups) {
+    if (!group.borrowed) continue;
+    const rows = records.get(group.id) ?? [];
+    verify(rows.length > 0 && rows.some(row => row.date === group.date)
+      && rows.every(row => row.date >= group.date) && validBorrowedRepayments(rows));
+  }
 
   return {
     profile: { name, startDay, savings },

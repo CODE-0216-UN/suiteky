@@ -11,6 +11,8 @@ export const kinds = {
   transfer: { label: "ট্রান্সফার", direction: -1, icon: "transactions" },
   lend: { label: "ধার দিয়েছি", direction: -1, icon: "loan", color: "gold" },
   "loan-back": { label: "ধার ফেরত পেয়েছি", direction: 1, icon: "loan", color: "gold" },
+  borrow: { label: "ধার নিয়েছি", direction: 1, icon: "loan", color: "gold" },
+  "loan-pay": { label: "ধার ফেরত দিয়েছি", direction: -1, icon: "loan", color: "gold" },
   "market-pay": { label: "বাজার করেছি", direction: -1, icon: "market", color: "gold" },
   "market-in": { label: "বাজারের অগ্রিম", direction: 1, icon: "market", color: "gold" },
   "market-back": { label: "বাজারের টাকা পেয়েছি", direction: 1, icon: "market", color: "gold" },
@@ -64,12 +66,15 @@ export function sampleState() {
   add("expense", 1530, "nagad", "দরকারি কেনাকাটা", date(0, 5), { category: "কেনাকাটা" });
   state.groups = [
     { id: "demo-loan", type: "loan", name: "রাফি", date: date(0, 3) },
+    { id: "demo-borrowed", type: "loan", borrowed: true, name: "তানভীর", date: date(0, 4) },
     { id: "demo-market", type: "market", name: "বাসার বাজার", date: date(0, 5) },
     { id: "demo-invest", type: "invest", name: "দীর্ঘমেয়াদি বিনিয়োগ", date: date(-2, 15), values: [{ date: date(0, 5), amount: 2260000 }] },
   ];
   add("invest", 21000, "bank", "দীর্ঘমেয়াদি বিনিয়োগ", date(-2, 15), { group: "demo-invest" });
   add("lend", 3000, "cash", "রাফি", date(0, 3), { group: "demo-loan" });
   add("loan-back", 500, "cash", "রাফি", date(0, 4), { group: "demo-loan" });
+  add("borrow", 1200, "bkash", "তানভীর", date(0, 4), { group: "demo-borrowed" });
+  add("loan-pay", 300, "bkash", "তানভীর", date(0, 6), { group: "demo-borrowed" });
   add("market-in", 1000, "cash", "বাসার বাজার", date(0, 5), { group: "demo-market" });
   add("market-pay", 1250, "cash", "বাসার বাজার", date(0, 5), { group: "demo-market" });
   add("market-back", 100, "bkash", "বাসার বাজার", date(0, 6), { group: "demo-market" });
@@ -101,6 +106,11 @@ export function indexGroupRecords(state, before) {
 }
 export function groupTotals(group, rows, before) {
   if (group.type === "loan") {
+    if (group.borrowed) {
+      const principal = sums(rows, "borrow");
+      const repaid = sums(rows, "loan-pay");
+      return { principal, repaid, due: repaid - principal };
+    }
     const given = sums(rows, "lend");
     const received = sums(rows, "loan-back");
     return { given, received, due: given - received };
@@ -117,6 +127,15 @@ export function groupTotals(group, rows, before) {
   const value = (group.values ?? []).filter(point => !before || point.date < before).slice().reverse()
     .sort((a, b) => b.date.localeCompare(a.date))[0];
   return { given, received, value };
+}
+
+export function validBorrowedRepayments(rows) {
+  let due = 0;
+  const sorted = rows.slice().sort((a, b) => a.date.localeCompare(b.date) || kinds[b.type].direction - kinds[a.type].direction);
+  return sorted.every(row => {
+    due += row.amount * kinds[row.type].direction;
+    return due >= 0;
+  });
 }
 export function snapshot(state, before) {
   const totals = { cash: sumObject(balances(state, before)), invested: 0, investedValue: 0, receivables: 0, payables: 0 };
@@ -143,5 +162,11 @@ export function monthly(state, month, until) {
   const breakdown = Object.fromEntries(categories.map(name => [name, rows.reduce((total, row) => total + (row.type === "expense" && row.category === name ? row.amount : 0), 0)]));
   const income = sums(rows, "income");
   const expense = sums(rows, "expense");
-  return { breakdown, income, expense, surplus: income - expense, received: sums(rows, "loan-back") + sums(rows, "market-back"), ...snapshot(state, next), investedTotal: sums(rows, "invest"), rows };
+  return {
+    breakdown, income, expense, surplus: income - expense,
+    received: sums(rows, "loan-back") + sums(rows, "market-back"),
+    borrowed: sums(rows, "borrow"),
+    repaid: sums(rows, "loan-pay"),
+    ...snapshot(state, next), investedTotal: sums(rows, "invest"), rows
+  };
 }

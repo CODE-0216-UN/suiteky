@@ -646,3 +646,26 @@
 .suiteky-account-id { flex-wrap: wrap; }
 .suiteky-account-id code { font-size: .9rem; overflow-wrap: anywhere; }
 .suiteky-account-id .button { min-height: 44px; }
+.loan-section-head .panel-head { flex-wrap: wrap; }
+.loan-section-head .button { min-height: 44px; }
+.loan-section-balance { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; color: var(--muted); }
+.loan-section-balance strong { color: var(--ink); font-size: 1.25rem; }
+.report-loan-summary { margin-top: 15px; }
+.report-loan-summary .record-data { padding-block: 0; }
+.guide-dialog .dialog-head { align-items: start; }
+.guide-dialog .dialog-head .button { flex: none; min-height: 44px; }
+.guide-topics { display: grid; gap: 8px; }
+.guide-topics details {
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.guide-topics summary { padding-block: 12px; min-height: 44px; }
+.guide-topics ul { margin: 0 0 12px; padding-inline-start: 20px; color: var(--muted); line-height: 1.6; }
+.guide-topics li + li { margin-top: 6px; }
+.guide-topics a { min-height: 44px; margin-bottom: 12px; }
+@media (max-width: 400px) {
+  .report-loan-summary .record-data { grid-template-columns: 1fr; }
+}

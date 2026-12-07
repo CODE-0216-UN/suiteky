@@ -1,5 +1,5 @@
 import { ledgerKey, ledgerStorage, preferencesKey } from "./ledger-storage.js";
-import { wallets, categories, kinds, today, uid, asCents, monthOffset, periodFor, periodStart, emptyState, sampleState, sums, balances, sumObject, groupRecords, indexGroupRecords, groupTotals, snapshot, monthly } from "./model.js";
+import { wallets, categories, kinds, today, uid, asCents, monthOffset, periodFor, periodStart, emptyState, sampleState, sums, balances, sumObject, groupRecords, indexGroupRecords, groupTotals, validBorrowedRepayments, snapshot, monthly } from "./model.js";
 import { translate } from "./i18n.js";
 import { addDays, billCalendar, billFrequencies, compareBudgetMonths, goalSaved, indexBillPayments, nextBillDue, totalReserved } from "./planning.js";
 import { encodeLedgerCsv, filterLedgerRows, formatLedgerBackup, maxBackupBytes, parseLedgerBackup } from "./ledger-io.js";
@@ -36,7 +36,7 @@ const pages = {
 };
 const ledgerPages = ["loan", "market", "invest", "bills", "goals"];
 const ledgerDetails = {
-  loan: "কাকে কত দিয়েছ আর কত ফেরত পেয়েছ।",
+  loan: "কাকে ধার দিয়েছ, কার কাছ থেকে নিয়েছ, আর কত ফেরত বাকি।",
   market: "অগ্রিম, বাজারের খরচ ও ফেরতের হিসাব।",
   invest: "কোথায় কত দিয়েছ আর এখন কত মূল্য দেখাচ্ছে।",
   bills: "নিয়মিত বিল, একবারের বিল আর পরের তারিখ দেখে রাখো।",
@@ -174,6 +174,7 @@ const monthPicker = () => `<label class="date-field">${icon("calendar")} <span>$
 const empty = message => `<p class="empty">${t(message)}</p>`;
 const pageLink = (page, label) => `<a href="#${page}">${t(label)}</a>`;
 const actionButton = (type, label) => `<button class="button quiet small" data-action="${type}">${t(label)}</button>`;
+const guideButton = () => `<button class="button quiet small" type="button" data-guide>${t("ব্যবহার গাইড")}</button>`;
 
 function metric(label, value, detail, symbol, color = "", featured = false) {
   return `<article class="metric ${featured ? "featured" : ""}"><div class="metric-head">${glyph(symbol, color)}${t(label)}</div><strong>${money(value)}</strong><p class="metric-note">${t(detail)}</p></article>`;
@@ -288,7 +289,7 @@ function home() {
   const calendar = billCalendar(state);
   const dueNow = calendar.filter(({ bill, due }) => !bill.paused && due && due <= today()).length;
   return [
-    heading(pages.home[0], "", monthPicker()),
+    heading(pages.home[0], "", monthPicker() + guideButton()),
     demo ? `<div class="demo-bar"><span>${t("নমুনা হিসাব দেখছ।")}</span><button data-action="personal">${t("নিজের হিসাব শুরু")}</button></div>` : "",
     dueNow ? `<div class="bill-alert">${glyph("bill", "gold")}<strong>${t("যেসব বিলের তারিখ এসেছে")}: ${number.format(dueNow)}</strong>
       ${pageLink("bills", "বিল দেখো")}</div>` : "",
@@ -297,8 +298,8 @@ function home() {
       <ul class="panel overview-stats">
         ${overviewStat("এই মাসের খরচ", report.expense, "transactions", "", fullDatesMonth(month))}
         ${overviewStat("বিনিয়োগে আছে", total.investedValue, "invest", "purple", `${t("দিয়েছ")} ${money(total.invested)}`)}
-        ${overviewStat("মোট পাওনা", total.receivables, "loan", "gold", total.payables ?
-          `${t("ফেরত দিতে হবে")}: ${money(total.payables)}` : t("ধার ও বাজারের হিসাব"))}
+        ${overviewStat("আমার মোট পাওনা", total.receivables, "loan", "gold", t("ধার ও বাজারের হিসাব"))}
+        ${overviewStat("আমার মোট দেনা", total.payables, "loan", "gold", t("ধার ও বাজারের হিসাব"))}
       </ul>
     </div>`,
     `<div class="dashboard-row overview-content">
@@ -383,7 +384,11 @@ function groupCard(group, rows) {
   const record = groupTotals(group, rows);
   const button = (label, type) => groupButton(label, type, group.id);
   let data, actions, badge;
-  if (group.type === "loan") {
+  if (group.type === "loan" && group.borrowed) {
+    data = [["ধার নিয়েছ", record.principal], ["ধার শোধ করেছ", record.repaid], ["ফেরত দিতে বাকি", -record.due]];
+    badge = record.due < 0 ? "ফেরত দিতে বাকি" : "মিটেছে";
+    actions = button("আরও ধার নিলাম", "borrow") + (record.due < 0 ? button("ফেরত দিলাম", "loan-pay") : "");
+  } else if (group.type === "loan") {
     data = [["ধার দিয়েছ", record.given], ["ফেরত পেয়েছ", record.received], ["পাওনা", record.due]];
     badge = record.due > 0 ? "পাওনা আছে" : "মিটেছে";
     actions = button("আরও ধার", "lend") + (record.due > 0 ? button("ফেরত পেয়েছি", "loan-back") : "");
@@ -406,6 +411,30 @@ function groups(kind) {
   return `<a class="mobile-ledger-link" href="#books">${t("খাতায় ফেরত")}</a>` +
     heading(pages[kind][0], ledgerDetails[kind], addButton(`নতুন ${groupLabel[kind]}`, groupNew[kind]))
     + `<div class="stack">${list.length ? list.map(group => groupCard(group, records.get(group.id) ?? [])).join("") : `<section class="panel">${empty(`এখনো কোনো ${groupLabel[kind]} যোগ করোনি।`)}</section>`}</div>`;
+}
+function loansPage() {
+  const records = indexGroupRecords(state);
+  const loans = state.groups.filter(group => group.type === "loan").reverse();
+  const sections = [
+    { borrowed: false, title: "আমি ধার দিয়েছি", help: "কার কাছ থেকে টাকা পাবে, এখানে দেখো।",
+      emptyCopy: "কাউকে ধার দিলে এখানে তার হিসাব যোগ করো।", button: "ধার দেওয়া যোগ করো", type: "lend" },
+    { borrowed: true, title: "আমি ধার নিয়েছি", help: "কাকে কত ফেরত দিতে হবে, এখানে দেখো।",
+      emptyCopy: "কারও কাছ থেকে ধার নিলে এখানে তার হিসাব যোগ করো।", button: "ধার নেওয়া যোগ করো", type: "borrow" }
+  ];
+  return `<a class="mobile-ledger-link" href="#books">${t("খাতায় ফেরত")}</a>` +
+    heading(pages.loan[0], ledgerDetails.loan) +
+    `<div class="stack">${sections.map(section => {
+      const list = loans.filter(group => Boolean(group.borrowed) === section.borrowed);
+      const outstanding = list.reduce((sum, group) => sum + Math.abs(groupTotals(group, records.get(group.id) ?? []).due), 0);
+      const label = section.borrowed ? "ফেরত দিতে বাকি" : "পাওনা";
+      return `<section class="loan-section stack" aria-label="${t(section.title)}">
+        <div class="panel loan-section-head">
+          ${panelHead(section.title, section.help, addButton(section.button, section.type))}
+          ${list.length ? `<p class="loan-section-balance">${t(label)} <strong>${money(outstanding)}</strong></p>` : empty(section.emptyCopy)}
+        </div>
+        ${list.map(group => groupCard(group, records.get(group.id) ?? [])).join("")}
+      </section>`;
+    }).join("")}</div>`;
 }
 function reportComparison() {
   const data = compareBudgetMonths(state, month, today());
@@ -442,6 +471,9 @@ function reportPage() {
   return heading("মাসিক রিপোর্ট", "আয়, খরচ আর টাকার পরিবর্তন দেখে নাও।",
     monthPicker() + `<button class="button quiet" data-action="export-report">${t("CSV ডাউনলোড")}</button>`) +
     `<div class="summary-grid">${metric("মোট আয়", report.income, "এই বাজেট মাসে", "wallet", "dark", true)}${metric("নিজের খরচ", report.expense, "এই বাজেট মাসে", "transactions")}${metric("এই মাসের নতুন বিনিয়োগ", report.investedTotal, "এই বাজেট মাসে", "invest", "purple")}${metric("ফেরত পেয়েছ", report.received, "ধার ও বাজার", "loan", "gold")}</div>
+    <section class="panel report-loan-summary">${panelHead("ধার ও দেনা", "", pageLink("loan", "ধারের খাতা"))}
+      <div class="record-data">${[["এই মাসে ধার নিয়েছ", report.borrowed], ["এই মাসে ধার শোধ করেছ", report.repaid], ["মাস শেষে মোট দেনা", report.payables]].map(([label, amount]) => `<div><span>${t(label)}</span><strong>${money(amount)}</strong></div>`).join("")}</div>
+    </section>
     <div class="dashboard-row report-charts"><section class="panel">${panelHead("আয় ও খরচের তুলনা", "গত ৬ মাস")}${bars(periods)}</section><section class="panel">${panelHead("খাতভিত্তিক খরচ")}${parts}</section></div>
     ${reportComparison()}
     <div class="dashboard-row report-charts"><section class="panel">${panelHead("মাস শেষে টাকার পরিবর্তন")}<div class="legend"><span><i></i> ${t("ব্যবহারযোগ্য টাকা")}</span><span><i class="violet"></i> ${t("বিনিয়োগের মূল্য বা জমা")}</span></div><canvas class="line-chart" id="line-chart" role="img" aria-label="${html(periods.map(item => `${monthName(item.month)}: ${t("টাকা")} ${money(item.report.cash)}, ${t("বিনিয়োগ")} ${money(item.report.investedValue)}`).join("; "))}"></canvas><p class="chart-caption">${t("এই মাসে টাকা")}: ${money(last.cash)} · ${t("বিনিয়োগ")}: ${money(last.investedValue)}</p></section>
@@ -665,7 +697,7 @@ function securitySettings() {
 }
 function settingsPage() {
   const projectOwner = document.querySelector('meta[name="author"]').content;
-  return heading("সেটিংস", "অ্যাপের ভাষা, থিম, প্রোফাইল ও নিরাপত্তা।") + `
+  return heading("সেটিংস", "অ্যাপের ভাষা, থিম, প্রোফাইল ও নিরাপত্তা।", guideButton()) + `
     <div class="settings-grid">
       ${appearanceSettings()}
       ${securitySettings()}
@@ -709,6 +741,7 @@ function render() {
   else if (current === "transactions") main.innerHTML = transactions();
   else if (current === "report") main.innerHTML = reportPage();
   else if (current === "books") main.innerHTML = booksPage();
+  else if (current === "loan") main.innerHTML = loansPage();
   else if (current === "bills") main.innerHTML = billsPage();
   else if (current === "goals") main.innerHTML = goalsPage();
   else if (current === "settings") main.innerHTML = settingsPage();
@@ -720,7 +753,7 @@ function options(list, selected) {
   return list.map(([value, caption]) => `<option value="${html(value)}" ${value === selected ? "selected" : ""}>${html(t(caption))}</option>`).join("");
 }
 const walletOptions = wallets.map(wallet => [wallet.id, wallet.name]);
-const newTypes = ["expense", "income", "transfer", "lend", "market-pay", "invest"];
+const newTypes = ["expense", "income", "transfer", "lend", "borrow", "market-pay", "invest"];
 function input(label, name, value = "", attrs = "", wide = false) {
   return `<label class="form-field ${wide ? "wide" : ""}">${t(label)}<input name="${name}" value="${html(value)}" ${attrs}></label>`;
 }
@@ -753,12 +786,16 @@ function editTransaction(type = "expense", groupId, existingId) {
     content += select("যেখান থেকে", "wallet", walletOptions, row?.wallet ?? "cash") +
       select("যেখানে যাবে", "toWallet", walletOptions, row?.toWallet ?? "bkash");
   } else {
-    content += select(type === "market-pay" && !group ? "বাজারের টাকা যেখান থেকে দিয়েছ" : "কোন ওয়ালেট", "wallet", walletOptions, row?.wallet ?? "cash", true);
+    const walletLabel = {
+      borrow: "ধারের টাকা কোথায় পেয়েছ",
+      "loan-pay": "যে ওয়ালেট থেকে ফেরত দিয়েছ"
+    }[type] ?? (type === "market-pay" && !group ? "বাজারের টাকা যেখান থেকে দিয়েছ" : "কোন ওয়ালেট");
+    content += select(walletLabel, "wallet", walletOptions, row?.wallet ?? "cash", true);
   }
   content += input(type === "market-pay" ? "বাজারে খরচ (৳)" : "টাকা (৳)", "amount", row ? row.amount / 100 : "", 'inputmode="decimal" required') +
     input("তারিখ", "date", row?.date ?? today(), `type="date" max="${today()}" required`);
-  const requiredName = !group && ["lend", "market-pay", "invest"].includes(type);
-  const label = requiredName ? { lend: "কাকে ধার দিয়েছ", "market-pay": "কার জন্য / বাজারের নাম", invest: "বিনিয়োগের নাম" }[type] : "বিবরণ (ঐচ্ছিক)";
+  const requiredName = !group && ["lend", "borrow", "market-pay", "invest"].includes(type);
+  const label = requiredName ? { lend: "কাকে ধার দিয়েছ", borrow: "কার কাছ থেকে ধার নিয়েছ", "market-pay": "কার জন্য / বাজারের নাম", invest: "বিনিয়োগের নাম" }[type] : "বিবরণ (ঐচ্ছিক)";
   content += input(label, "label", row?.label ?? "", `maxlength="80" ${requiredName ? "required" : ""}`, true);
   if (type === "market-pay" && !row && !group) {
     content += input("আগে পাওয়া অগ্রিম (৳)", "advance", "", `inputmode="decimal" placeholder="${number.format(0)}"`) +
@@ -783,6 +820,9 @@ function validAmount(amount, zero = false) {
   return Number.isSafeInteger(amount) && (zero ? amount >= 0 : amount > 0) && amount <= 100000000000;
 }
 function localDueValid(group, rows) {
+  if (group.borrowed) {
+    return validBorrowedRepayments(rows) ? "" : "ফেরতের দিনের বাকি ধারের মধ্যে টাকা লিখো।";
+  }
   if (group.type === "loan" && groupTotals(group, rows).due < 0) return "ফেরতের টাকা মোট ধারের চেয়ে বেশি হচ্ছে।";
   return "";
 }
@@ -800,9 +840,9 @@ function saveEntry(data) {
   if (!validAmount(amount)) return fail("সঠিক টাকার অঙ্ক লিখো।");
   if (!date || date > today()) return fail("সঠিক তারিখ বেছে নাও।");
   if (kind === "transfer" && wallet === toWallet) return fail("দুইটি আলাদা ওয়ালেট বেছে নাও।");
-  const groupType = { lend: "loan", "market-pay": "market", invest: "invest" }[kind];
+  const groupType = { lend: "loan", borrow: "loan", "market-pay": "market", invest: "invest" }[kind];
   if (groupType && !group && !label) return fail("একটি নাম লিখো।");
-  const linked = group ?? (groupType ? { id: uid(), type: groupType, name: label, date } : null);
+  const linked = group ?? (groupType ? { id: uid(), type: groupType, name: label, date, ...(kind === "borrow" ? { borrowed: true } : {}) } : null);
   const entry = { id: row?.id ?? uid(), type: kind, amount, wallet, date, label: label || linked?.name || "", ...(kind === "expense" ? { category: data.get("category") } : {}), ...(kind === "transfer" ? { toWallet } : {}), ...(linked ? { group: linked.id } : {}) };
   let advance;
   if (data.has("advance")) {
@@ -1080,7 +1120,8 @@ function downloadReport() {
   const summary = [
     ["এই বাজেট মাসে লক্ষ্যে রাখা টাকা", reserved], ["মোট আয়", report.income], ["নিজের খরচ", report.expense], ["আয় থেকে নিজের খরচ বাদে", report.surplus],
     ["এই মাসের নতুন বিনিয়োগ", report.investedTotal], ["ফেরত পেয়েছ", report.received],
-    ["ব্যবহারযোগ্য টাকা", report.cash], ["মোট পাওনা", report.receivables]
+    ["ব্যবহারযোগ্য টাকা", report.cash], ["মোট পাওনা", report.receivables],
+    ["এই মাসে ধার নিয়েছ", report.borrowed], ["এই মাসে ধার শোধ করেছ", report.repaid], ["মাস শেষে মোট দেনা", report.payables]
   ];
   const lines = [
     [t("মাস"), t("বিভাগ"), t("হিসাব"), t("টাকা (BDT)")],
