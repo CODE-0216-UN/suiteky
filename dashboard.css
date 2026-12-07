@@ -643,3 +643,6 @@
     letter-spacing: .055em;
   }
 }
+.suiteky-account-id { flex-wrap: wrap; }
+.suiteky-account-id code { font-size: .9rem; overflow-wrap: anywhere; }
+.suiteky-account-id .button { min-height: 44px; }

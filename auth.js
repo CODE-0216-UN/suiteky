@@ -16,6 +16,7 @@ const cloudRetry = document.querySelector("#cloud-retry");
 const cloudBackup = document.querySelector("#cloud-backup");
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const recoveryKey = "suiteky-password-recovery";
+const googlePasswordKey = "suiteky-google-password";
 const home = new URL("/", location.origin).href;
 const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? "";
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? "";
@@ -31,6 +32,7 @@ const supabase = configured ? createClient(url, key, {
 
 let googleAvailability;
 let email = "";
+let identifier = "";
 let user;
 let storage;
 let busy = false;
@@ -87,6 +89,7 @@ const labels = {
   request: ["Reset your password", "পাসওয়ার্ড রিসেট করো"],
   recover: ["Enter the reset code", "রিসেট কোড লিখো"],
   password: ["Set a new password", "নতুন পাসওয়ার্ড দাও"],
+  reauth: ["Confirm your Google account", "Google অ্যাকাউন্টটি নিশ্চিত করো"],
   finish: ["Password changed", "পাসওয়ার্ড বদলেছে"],
   blocked: ["Your ledger could not open", "হিসাব খোলা যায়নি"],
   expired: ["Your session ended", "সেশনের মেয়াদ শেষ"],
@@ -94,10 +97,12 @@ const labels = {
 const field = (label, attrs) => `<label class="form-field">${label}<input ${attrs} required></label>`;
 const emailField = (credential = false) => field(phrase("Email address", "ইমেইল ঠিকানা"),
   `type="email" name="email" autocomplete="${credential ? "username" : "email"}" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="you@example.com"`);
-function passwordField(fresh, recoveryLink = "") {
+const loginField = () => field(phrase("SUITEKY ID or email", "SUITEKY আইডি বা ইমেইল"),
+  'type="text" name="identifier" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254"');
+function passwordField(fresh) {
   const id = fresh ? "new-password" : "current-password";
   return `<div class="form-field auth-password">
-    <div class="auth-field-heading"><label for="${id}">${phrase("Password", "পাসওয়ার্ড")}</label>${recoveryLink}</div>
+    <label for="${id}">${phrase("Password", "পাসওয়ার্ড")}</label>
     <div class="auth-password-input">
       <input id="${id}" type="password" name="password" autocomplete="${id}" spellcheck="false" autocapitalize="none" ${fresh ? 'minlength="15" maxlength="72" aria-describedby="auth-password-hint"' : 'maxlength="256"'} required>
       <button class="auth-password-toggle" type="button" data-password-toggle aria-controls="${id}" aria-label="${phrase("Show password", "পাসওয়ার্ড দেখাও")}">${phrase("Show", "দেখাও")}</button>
@@ -113,6 +118,25 @@ const links = (...actions) => `<div class="auth-links">${actions.join("")}</div>
 const passwordHint = () => `<p class="form-help" id="auth-password-hint">${phrase("Use at least 15 characters. A long passphrase works well.", "অন্তত ১৫ অক্ষর দাও। কয়েকটি শব্দ মিলিয়ে পাসওয়ার্ড বানাতে পারো।")}</p>`;
 const back = () => action("back", resetFromAccount ? "Back to settings" : "Back to sign in", resetFromAccount ? "সেটিংসে ফেরো" : "লগইনে ফেরো");
 const options = { redirectTo: home };
+const idFormat = /^SK-[0-9A-F]{14}$/;
+const hasGoogle = account => account?.identities?.some(identity => identity.provider === "google") === true;
+
+function googleButton(name) {
+  return `<button class="button auth-google" type="button" data-auth="${name}">
+    <span class="google-mark" aria-hidden="true"><img class="google-mark-light" src="/brand/google-light.png" alt=""><img class="google-mark-dark" src="/brand/google-dark.png" alt=""></span>
+    <span>${phrase("Continue with Google", "Google দিয়ে চালিয়ে যাও")}</span>
+  </button>`;
+}
+
+async function renewWithGoogle() {
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: { ...options, skipBrowserRedirect: true, queryParams: { prompt: "select_account" } }
+  });
+  if (error || !data.url || !data.flowId) throw error ?? new Error("Google verification failed");
+  sessionStorage.setItem(googlePasswordKey, JSON.stringify({ id: user.id, flow: data.flowId, expires: Date.now() + 10 * 60_000 }));
+  location.assign(data.url);
+}
 
 function syncGoogleOption() {
   const alternative = content.querySelector(".auth-alternative");
@@ -122,7 +146,11 @@ function syncGoogleOption() {
     headers: { apikey: key },
     signal: typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(4500) : undefined
   }).then(async response => response.ok && (await response.json()).external?.google === true).catch(() => false);
-  void googleAvailability.then(available => { alternative.hidden = !available; });
+  void googleAvailability.then(available => {
+    if (!alternative.isConnected) return;
+    alternative.hidden = !available;
+    content.querySelector(".auth-create-account").hidden = available;
+  });
 }
 
 function setPasswordVisibility(control, visible) {
@@ -170,16 +198,12 @@ function screen(name, notice = "", error = false) {
       detail = phrase("Connect a Supabase project to enable accounts.", "অ্যাকাউন্ট চালু করতে Supabase প্রজেক্ট সংযুক্ত করো।");
       break;
     case "login":
-      body = form("login", emailField(true) + passwordField(false, action("request", "Forgot password?", "পাসওয়ার্ড ভুলে গেছ?")), "Sign in", "লগইন করো")
-        + `<div class="auth-alternative" hidden>
-          <div class="auth-divider">${phrase("or", "অথবা")}</div>
-          <button class="button auth-google" type="button" data-auth="google">
-            <span class="google-mark" aria-hidden="true"><img class="google-mark-light" src="/brand/google-light.png" alt=""><img class="google-mark-dark" src="/brand/google-dark.png" alt=""></span>
-            <span>${phrase("Continue with Google", "Google দিয়ে চালিয়ে যাও")}</span>
-          </button>
+      body = `<div class="auth-alternative" hidden>${googleButton("google")}
+          <div class="auth-divider">${phrase("or sign in with a password", "অথবা পাসওয়ার্ড দিয়ে লগইন করো")}</div>
         </div>`
-        + `<div class="auth-account-links">${action("signup", "Create account", "অ্যাকাউন্ট তৈরি করো", "auth-link auth-create-account")}${action("confirm", "Verify email", "ইমেইল যাচাই করো")}</div>
-          <button class="auth-link auth-install" type="button" data-pwa-install>${phrase("Install SUITEKY", "SUITEKY ইনস্টল করো")}</button>`;
+        + form("login", loginField() + passwordField(false), "Sign in", "লগইন করো")
+        + `<div class="auth-account-links">${action("request", "Forgot password?", "পাসওয়ার্ড ভুলে গেছ?")}${action("confirm", "Verify email", "ইমেইল যাচাই করো")}</div>
+          ${action("signup", "Create account", "অ্যাকাউন্ট তৈরি করো", "auth-link auth-create-account")}`;
       break;
     case "signup":
       detail = phrase("Your email address is your sign-in ID.", "ইমেইল ঠিকানাই তোমার লগইন আইডি।");
@@ -194,6 +218,10 @@ function screen(name, notice = "", error = false) {
       detail = phrase("We’ll send password reset instructions to your email.", "পাসওয়ার্ড রিসেট করার নির্দেশনা তোমার ইমেইলে পাঠাব।");
       body = form("request", emailField(), "Send reset email", "রিসেট ইমেইল পাঠাও")
         + links(action("recover", "I already have a code", "আমার কাছে কোড আছে"), back());
+      break;
+    case "reauth":
+      detail = phrase("Choose the Google account linked to this ledger before setting a password.", "পাসওয়ার্ড দেওয়ার আগে এই হিসাবের সঙ্গে যুক্ত Google অ্যাকাউন্টটি বেছে নাও।");
+      body = googleButton("google-password") + links(back(), action("request", "Use email recovery", "ইমেইল দিয়ে রিসেট করো"));
       break;
     case "recover":
       detail = phrase("Use the latest email. Enter its code or open its reset link in the same browser.", "সবশেষ ইমেইলটি দেখো। কোড লিখো অথবা একই ব্রাউজারে রিসেটের লিংক খোলো।");
@@ -218,6 +246,11 @@ function screen(name, notice = "", error = false) {
       break;
   }
   content.innerHTML = body;
+  const identifierInput = content.querySelector('input[name="identifier"]');
+  if (identifierInput) identifierInput.value = identifier || email;
+  const install = document.querySelector(".auth-install");
+  install.hidden = name !== "login";
+  install.textContent = phrase("Install SUITEKY", "SUITEKY ইনস্টল করো");
   description.hidden = !detail;
   description.textContent = detail;
   syncGoogleOption();
@@ -264,6 +297,21 @@ function paintSync(status) {
 cloudRetry.addEventListener("click", () => { void storage?.flush(); });
 cloudBackup.addEventListener("click", saveFile);
 
+async function accountId(ownerId) {
+  const accounts = supabase.from("suiteky_accounts");
+  const read = () => accounts.select("login_id").eq("owner_id", ownerId).maybeSingle();
+  let { data, error } = await read();
+  if (!data && !error) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await accounts.upsert({ owner_id: ownerId }, { onConflict: "owner_id", ignoreDuplicates: true });
+      if (result.error?.code === "23505") continue;
+      if (!result.error) ({ data, error } = await read());
+      break;
+    }
+  }
+  return !error && idFormat.test(data?.login_id) ? data.login_id : "";
+}
+
 async function openLedger() {
   screen("waiting");
   const { data, error } = await supabase.auth.getUser();
@@ -281,9 +329,11 @@ async function openLedger() {
   ledgerSkeleton.hidden = false;
   try {
     const db = ledgerDatabase(supabase, user.id);
-    storage = createLedgerStorage({ ...await db.read(), save: db.save, onStatus: paintSync });
+    const [ledger, id] = await Promise.all([db.read(), accountId(user.id).catch(() => "")]);
+    storage = createLedgerStorage({ ...ledger, save: db.save, onStatus: paintSync });
     setLedgerStorage(storage);
     app.dataset.email = user.email;
+    app.dataset.loginId = id;
     await import("./app.js");
     ledgerSkeleton.hidden = true;
     app.hidden = false;
@@ -317,6 +367,7 @@ async function signOut(scope = "local") {
   }
   storage?.dispose();
   sessionStorage.removeItem(recoveryKey);
+  sessionStorage.removeItem(googlePasswordKey);
   history.replaceState(null, "", "/");
   location.reload();
 }
@@ -333,12 +384,28 @@ async function send(actionName, data) {
   let result;
   switch (actionName) {
     case "login":
-      result = await supabase.auth.signInWithPassword({ email, password });
+      identifier = String(data.get("identifier")).trim();
+      if (idFormat.test(identifier.toUpperCase())) {
+        const { data: tokens, error } = await supabase.functions.invoke("suiteky-id-login", {
+          body: { id: identifier.toUpperCase(), password }
+        });
+        if (error) {
+          const status = error.context?.status;
+          if (status === 401) return notify(phrase("Check your sign-in ID and password.", "লগইন আইডি ও পাসওয়ার্ডটি দেখে আবার চেষ্টা করো।"), true);
+          return notify(phrase("ID sign-in is unavailable right now. Try Google or your email.", "এখন আইডি দিয়ে লগইন করা যাচ্ছে না। Google অথবা ইমেইল দিয়ে চেষ্টা করো।"), true);
+        }
+        result = await supabase.auth.setSession(tokens);
+      } else if (identifier.includes("@")) {
+        email = identifier;
+        result = await supabase.auth.signInWithPassword({ email, password });
+      } else {
+        return notify(phrase("Enter your SUITEKY ID or email address.", "তোমার SUITEKY আইডি বা ইমেইল ঠিকানা লেখো।"), true);
+      }
       if (!result.error) return openLedger();
       if (result.error.code === "email_not_confirmed") {
         return screen("confirm", phrase("Verify your email before signing in.", "লগইনের আগে ইমেইল যাচাই করো।"), true);
       }
-      return notify(failure(result.error, phrase("Sign-in failed. Check your email and password.", "লগইন হয়নি। ইমেইল ও পাসওয়ার্ড দেখে আবার চেষ্টা করো।")), true);
+      return notify(failure(result.error, phrase("Sign-in failed. Check your sign-in ID and password.", "লগইন হয়নি। আইডি বা ইমেইল এবং পাসওয়ার্ড দেখে আবার চেষ্টা করো।")), true);
     case "signup":
       result = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: home } });
       if (result.data?.session) {
@@ -411,10 +478,17 @@ content.addEventListener("click", async event => {
   if (!target) return;
   const name = target.dataset.auth;
   const field = content.querySelector('input[name="email"]');
+  const loginInput = content.querySelector('input[name="identifier"]');
+  if (loginInput) {
+    identifier = loginInput.value.trim();
+    if (identifier.includes("@")) email = identifier;
+  }
   email = field?.value.trim() ?? email;
   setBusy(true);
   try {
-    if (name === "google") {
+    if (name === "google-password") {
+      await renewWithGoogle();
+    } else if (name === "google") {
       const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options });
       if (error) throw error;
     } else if (name === "resend") {
@@ -444,7 +518,7 @@ content.addEventListener("click", async event => {
       screen(name);
     }
   } catch (error) {
-    const fallback = name === "google"
+    const fallback = name === "google" || name === "google-password"
       ? phrase("Google sign-in is unavailable. Try email or check the Google provider setup.", "Google লগইন চালু নেই। ইমেইল ব্যবহার করো বা Google সেটআপ দেখো।")
       : phrase("The request could not be completed. Try again.", "রিকোয়েস্ট শেষ হয়নি। আবার চেষ্টা করো।");
     notify(failure(error, fallback), true);
@@ -454,12 +528,17 @@ content.addEventListener("click", async event => {
 });
 
 app.addEventListener("click", async event => {
-  const target = event.target.closest("#account-signout, #account-reset");
+  const target = event.target.closest("#account-signout, #account-reset, #account-copy-id");
   if (!target || accountAction) return;
   accountAction = true;
   target.disabled = true;
   const status = document.querySelector("#account-message");
   try {
+    if (target.id === "account-copy-id") {
+      await navigator.clipboard.writeText(app.dataset.loginId);
+      status.textContent = phrase("SUITEKY ID copied.", "SUITEKY আইডি কপি হয়েছে।");
+      return;
+    }
     await storage.flush();
     if (storage.isDirty()) {
       status.textContent = phrase("Some changes are unsaved. Use Download changes to keep a copy before leaving.", "কিছু পরিবর্তন সেভ হয়নি। বের হওয়ার আগে পরিবর্তনের কপি নামাও।");
@@ -470,10 +549,10 @@ app.addEventListener("click", async event => {
     else {
       resetFromAccount = true;
       email = user.email;
-      screen("request");
+      screen(hasGoogle(user) ? "reauth" : "request");
     }
   } catch (error) {
-    status.textContent = failure(error, phrase("Could not sign out. Try again.", "লগআউট হয়নি। আবার চেষ্টা করো।"));
+    status.textContent = failure(error, phrase("That action could not be completed. Try again.", "কাজটি শেষ করা যায়নি। আবার চেষ্টা করো।"));
   } finally {
     target.disabled = false;
     accountAction = false;
@@ -510,6 +589,8 @@ async function start() {
   if (callback) {
     const code = params.get("code");
     const flowId = params.get("sb_flow_id");
+    const pendingPassword = JSON.parse(sessionStorage.getItem(googlePasswordKey) ?? "null");
+    if (pendingPassword?.flow === flowId) sessionStorage.removeItem(googlePasswordKey);
     const result = code && !params.has("error")
       ? await supabase.auth.exchangeCodeForSession(code, flowId === null ? undefined : { flowId })
       : null;
@@ -521,6 +602,15 @@ async function start() {
     }
     if (result.data.redirectType === "recovery") {
       sessionStorage.setItem(recoveryKey, result.data.session.user.id);
+      return screen("password");
+    }
+    if (pendingPassword?.flow === flowId && pendingPassword.expires > Date.now()) {
+      const account = result.data.session.user;
+      if (account.id !== pendingPassword.id || !hasGoogle(account) || !account.email_confirmed_at) {
+        await supabase.auth.signOut({ scope: "local" });
+        return screen("login", phrase("Choose the Google account linked to your ledger.", "তোমার হিসাবের সঙ্গে যুক্ত Google অ্যাকাউন্টটি বেছে নাও।"), true);
+      }
+      sessionStorage.setItem(recoveryKey, account.id);
       return screen("password");
     }
   }

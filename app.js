@@ -49,7 +49,9 @@ const mobileNavLabels = {
 const walletNames = Object.fromEntries(wallets.map(wallet => [wallet.id, wallet.name]));
 let number, months, dates, fullDates, reportMonths;
 const money = cents => `${cents < 0 ? "−" : ""}৳${number.format(Math.abs(cents) / 100)}`;
-const compactNumber = cents => cents ? `${number.format(cents / 100000)}${t("হা.")}` : number.format(0);
+const compactNumber = cents => Math.abs(cents) >= 100000
+  ? `${number.format(cents / 100000)}${t("হা.")}`
+  : number.format(cents / 100);
 const monthName = month => months.format(new Date(`${month}-01T12:00:00Z`));
 const fullDatesMonth = month => reportMonths.format(new Date(`${month}-01T12:00:00Z`));
 const banglaChartMonths = ["জানু", "ফেব্রু", "মার্চ", "এপ্রি", "মে", "জুন", "জুল", "আগ", "সেপ", "অক্ট", "নভ", "ডিস"];
@@ -193,9 +195,14 @@ function rowHtml(row, controls) {
 function rowList(rows, controls = false, limit) {
   return rows.length ? `<ul class="item-list">${sortRows(rows).slice(0, limit).map(row => rowHtml(row, controls)).join("")}</ul>` : empty("এখনো কোনো লেনদেন নেই।");
 }
+function chartStep(range) {
+  const target = Math.max(100, range / 3);
+  const unit = 10 ** Math.floor(Math.log10(target));
+  return [1, 2, 5, 10].find(multiplier => multiplier * unit >= target) * unit;
+}
 function bars(periods) {
-  const max = Math.max(...periods.flatMap(item => [item.report.income, item.report.expense]), 300000);
-  const step = Math.ceil(max / 300000) * 100000;
+  const max = Math.max(...periods.flatMap(item => [item.report.income, item.report.expense]), 0);
+  const step = chartStep(max);
   const maximum = step * 3;
   const ticks = [maximum, step * 2, step, 0].map(value => `<span>${compactNumber(value)}</span>`).join("");
   const selected = periods.at(-1);
@@ -453,22 +460,26 @@ function drawLine() {
   ctx.scale(scale, scale);
   const periods = lastPeriods();
   const all = periods.flatMap(item => [item.report.cash, item.report.investedValue]);
-  const minimum = Math.floor(Math.min(0, ...all) / 500000) * 500000;
-  const maximum = Math.max(minimum + 500000, Math.ceil(Math.max(...all) / 500000) * 500000);
+  const low = Math.min(0, ...all);
+  const high = Math.max(0, ...all);
+  const step = chartStep(high - low);
+  const minimum = Math.floor(low / step) * step;
+  const maximum = Math.max(minimum + step * 3, Math.ceil(high / step) * step);
+  const ticks = Array.from({ length: (maximum - minimum) / step + 1 }, (_, i) => maximum - i * step);
   const coordinate = value => 12 + (maximum - value) / (maximum - minimum) * (height - 37);
-  const column = index => 47 + index * (width - 68) / 5;
   const palette = getComputedStyle(document.documentElement);
   ctx.font = `12px ${palette.fontFamily}`;
+  const axisWidth = Math.min(width / 3, Math.max(...ticks.map(value => ctx.measureText(compactNumber(value)).width)) + 11);
+  const column = index => axisWidth + index * (width - axisWidth - 14) / 5;
   ctx.fillStyle = palette.getPropertyValue("--muted").trim();
   ctx.strokeStyle = palette.getPropertyValue("--chart-grid").trim();
-  for (let row = 0; row < 4; row++) {
-    const value = maximum - (maximum - minimum) * row / 3;
+  for (const value of ticks) {
     const y = coordinate(value);
     ctx.beginPath();
-    ctx.moveTo(44, y);
+    ctx.moveTo(axisWidth, y);
     ctx.lineTo(width - 10, y);
     ctx.stroke();
-    ctx.fillText(compactNumber(Math.round(value / 100000) * 100000), 0, y + 4);
+    ctx.fillText(compactNumber(value), 0, y + 4, axisWidth - 6);
   }
   periods.forEach((item, index) => ctx.fillText(chartMonth(item.month), Math.min(width - 30, column(index) - 11), height - 4));
   for (const [key, color] of [["cash", palette.getPropertyValue("--chart-main").trim()], ["investedValue", palette.getPropertyValue("--chart-violet").trim()]]) {
@@ -635,6 +646,9 @@ function securitySettings() {
       <strong>${bn ? "যাচাইকৃত ইমেইল" : "Verified email"}</strong>
       <small>${html(account.email)}</small>
     </div></div>
+    ${account.loginId ? `<div class="item suiteky-account-id"><div class="item-name">
+      <strong>SUITEKY ID</strong><small><code>${html(account.loginId)}</code></small>
+    </div><button class="button quiet small" id="account-copy-id" type="button">${bn ? "আইডি কপি করো" : "Copy ID"}</button></div>` : ""}
     <div class="action-row">
       <button class="button quiet small" id="account-reset" type="button">${bn ? "পাসওয়ার্ড সেট বা বদলাও" : "Set or change password"}</button>
       <button class="button quiet small" id="account-signout" type="button">${t("লগআউট")}</button>
