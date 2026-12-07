@@ -1,11 +1,11 @@
 # SUITEKY
 
-Personal finance web app for Vercel, with Supabase Auth and a PostgreSQL ledger per verified account. When Google is enabled, users can create an account with Google, then copy their SUITEKY ID and set a password from Settings. Existing verified email accounts can still sign in by email, and also receive an ID after signing in.
+Personal finance web app for Vercel, with Supabase Auth and a PostgreSQL ledger per verified account. Users can sign in by email or a short SUITEKY ID and password. Older SUITEKY IDs continue to work. When Google is enabled, users can create an account with Google, then copy their ID and set a password from Settings.
 
 ## 1. Set up Supabase
 
 1. Create a project at [Supabase](https://supabase.com/dashboard).
-2. Run the migrations [001_suiteky.sql](supabase/001_suiteky.sql) and [002_suiteky_account_ids.sql](supabase/002_suiteky_account_ids.sql) once, in that order. They create the ledger, account IDs and the server-only ID lookup. On an existing SUITEKY database, run only the missing migration.
+2. Run the migrations [001_suiteky.sql](supabase/001_suiteky.sql), [002_suiteky_account_ids.sql](supabase/002_suiteky_account_ids.sql) and [003_short_account_ids.sql](supabase/003_short_account_ids.sql) once, in that order. They create the ledger, account IDs and the server-only ID lookup. On an existing SUITEKY database, run only the missing migrations.
 3. Open **Authentication → Providers → Email**. Keep email signups and **Confirm email** enabled. In the password settings, set the minimum length to **15** and turn on secure password change. Enable leaked-password protection if available on your plan.
 4. Deploy the [`suiteky-id-login` Edge Function](supabase/functions/suiteky-id-login/index.ts) with gateway JWT verification disabled for this function only. The function handles signed-out requests and returns a session only after Supabase verifies the password. It reads project keys from the Edge environment. If the site's host differs from `https://suiteky.vercel.app`, set the Edge secret `SUITEKY_SITE_ORIGIN` to its exact origin.
 5. Google signup and Google-based password changes can operate without custom SMTP. To send verification codes and recovery emails to regular users through the legacy email path, configure custom SMTP and the templates below. Keep Auth rate limits enabled.
@@ -47,6 +47,8 @@ The only frontend configuration values are the **Project URL** and **Publishable
 
 4. Copy your stable production URL, such as `https://suiteky.vercel.app`. In Supabase **Authentication → URL Configuration**, set **Site URL** and add the app root and its PKCE redirect to **Redirect URLs**. For SUITEKY those are `https://suiteky.vercel.app/` and `https://suiteky.vercel.app/?sb_flow_id=*`. Test Google reconfirmation from Settings and verify the returned callback preserves the flow ID.
 5. Push future code changes to `main` to trigger a production deploy.
+
+**Keep me signed in on this device** uses a secure, HTTP-only cookie scoped to the Vercel device-session endpoint and expires after 14 days. To test this feature outside production, use Vercel's server runtime with a matching `SUITEKY_SITE_ORIGIN`. Close the app window and reopen it to verify restoration, then sign out and verify the next launch asks for credentials.
 
 Vercel hosts the web files. Supabase runs sign-in and PostgreSQL. The browser's Auth SDK calls the Supabase API with its public key and the signed-in user's access token. The policies use the verified account's user ID, irrespective of the email address supplied to the frontend.
 

@@ -189,6 +189,18 @@
   border-top: 1px solid var(--auth-line);
 }
 .auth-footer .auth-install { font-size: .8rem; }
+.auth-footer-actions:not(:has(> :not([hidden]))) { display: none; }
+.auth-footer-actions { display: flex; align-items: center; flex-wrap: wrap; column-gap: 14px; }
+.auth-footer select {
+  min-height: 44px;
+  color: var(--auth-accent);
+  background: var(--auth-card);
+  border: 1px solid var(--auth-line);
+  border-radius: 8px;
+  padding-inline: 8px;
+  font-size: .82rem;
+}
+.auth-email-address { overflow-wrap: anywhere; color: var(--auth-title); font-size: .94rem; font-weight: 700; }
 .settings-install { margin-top: 14px; min-height: 44px; }
 .pwa-install-steps { margin: 0; padding-inline-start: 22px; color: var(--muted); line-height: 1.6; }
 .pwa-install-steps li + li { margin-top: 10px; }
@@ -211,7 +223,7 @@
   color: var(--auth-title);
   font-size: 1rem;
 }
-.auth-card :is(button,input):focus-visible { outline: 3px solid var(--auth-ring); outline-offset: 2px; }
+.auth-card :is(button,input,select):focus-visible { outline: 3px solid var(--auth-ring); outline-offset: 2px; }
 .auth-password-input { position: relative; display: grid; align-items: center; }
 .auth-card .auth-password-input input { padding-right: 88px; }
 .auth-password-toggle {
@@ -244,6 +256,16 @@
 .auth-form .form-help { margin-top: -6px; color: var(--auth-quiet); }
 .auth-links, .auth-account-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 13px; }
 .auth-account-links { justify-content: space-between; color: var(--auth-quiet); font-size: .86rem; }
+.auth-remember {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-block: -7px;
+  color: var(--auth-quiet);
+  font-size: .87rem;
+}
+.auth-remember input { width: 17px; height: 17px; margin: 0; accent-color: var(--auth-accent); }
 .auth-card .auth-create-account {
   justify-content: center;
   width: 100%;

@@ -640,6 +640,7 @@ function appearanceSettings() {
 function securitySettings() {
   const account = document.querySelector("#ledger-app").dataset;
   const bn = preferences.language === "bn";
+  const remembered = account.remembered === "true";
   return `<section class="panel security-panel">
     ${panelHead("নিরাপত্তা ও লগইন")}
     <div class="item">${glyph("shield")}<div class="item-name">
@@ -649,6 +650,12 @@ function securitySettings() {
     ${account.loginId ? `<div class="item suiteky-account-id"><div class="item-name">
       <strong>SUITEKY ID</strong><small><code>${html(account.loginId)}</code></small>
     </div><button class="button quiet small" id="account-copy-id" type="button">${bn ? "আইডি কপি করো" : "Copy ID"}</button></div>` : ""}
+    <div class="item suiteky-account-id"><div class="item-name">
+      <strong>${bn ? "এই ডিভাইসে লগইন" : "Sign-in on this device"}</strong>
+      <small>${bn ? "সর্বোচ্চ ১৪ দিন" : "Up to 14 days"}</small>
+    </div><button class="button quiet small" id="account-remember" type="button">${remembered
+      ? (bn ? "লগইন রাখা বন্ধ করো" : "Forget this device")
+      : (bn ? "লগইন রাখা হোক" : "Keep me signed in")}</button></div>
     <div class="action-row">
       <button class="button quiet small" id="account-reset" type="button">${bn ? "পাসওয়ার্ড সেট বা বদলাও" : "Set or change password"}</button>
       <button class="button quiet small" id="account-signout" type="button">${t("লগআউট")}</button>

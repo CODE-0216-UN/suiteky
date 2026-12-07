@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
-import { createLedgerStorage, ledgerDatabase, readPreferencesString, setLedgerStorage } from "./ledger-storage.js";
+import { createLedgerStorage, ledgerDatabase, preferencesKey, readPreferencesString, setLedgerStorage } from "./ledger-storage.js";
+import { browserSession, forgetBrowser, forgetDeviceMarker, rememberBrowser, rememberedDevice, restoreBrowser } from "./remember-browser.js";
 import "./pwa.js";
 
 const view = document.querySelector("#auth-screen");
@@ -17,6 +18,7 @@ const cloudBackup = document.querySelector("#cloud-backup");
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const recoveryKey = "suiteky-password-recovery";
 const googlePasswordKey = "suiteky-google-password";
+const googleRememberKey = "suiteky-google-remember";
 const home = new URL("/", location.origin).href;
 const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? "";
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? "";
@@ -44,8 +46,7 @@ function authStorage() {
   const pkceLifetimeMs = 60 * 60 * 1000;
   const isPkceKey = key => key.endsWith("-code-verifier");
 
-  // Email apps can open links in a new tab. Share only short-lived PKCE state,
-  // leaving access and refresh tokens in the tab that signed in.
+  // Email links can open in a new tab. Share short-lived PKCE state for those links.
   return {
     getItem(key) {
       if (isPkceKey(key)) {
@@ -87,6 +88,7 @@ const labels = {
   signup: ["Create an account", "অ্যাকাউন্ট তৈরি করো"],
   confirm: ["Verify your email", "ইমেইল যাচাই করো"],
   request: ["Reset your password", "পাসওয়ার্ড রিসেট করো"],
+  "check-email": ["Check your email", "ইমেইল দেখো"],
   recover: ["Enter the reset code", "রিসেট কোড লিখো"],
   password: ["Set a new password", "নতুন পাসওয়ার্ড দাও"],
   reauth: ["Confirm your Google account", "Google অ্যাকাউন্টটি নিশ্চিত করো"],
@@ -118,7 +120,8 @@ const links = (...actions) => `<div class="auth-links">${actions.join("")}</div>
 const passwordHint = () => `<p class="form-help" id="auth-password-hint">${phrase("Use at least 15 characters. A long passphrase works well.", "অন্তত ১৫ অক্ষর দাও। কয়েকটি শব্দ মিলিয়ে পাসওয়ার্ড বানাতে পারো।")}</p>`;
 const back = () => action("back", resetFromAccount ? "Back to settings" : "Back to sign in", resetFromAccount ? "সেটিংসে ফেরো" : "লগইনে ফেরো");
 const options = { redirectTo: home };
-const idFormat = /^SK-[0-9A-F]{14}$/;
+const idFormat = /^SK-(?:[2-9A-HJ-NP-Z]{7}|[0-9A-F]{14})$/;
+const shortId = /^[2-9A-HJ-NP-Z]{7}$/;
 const hasGoogle = account => account?.identities?.some(identity => identity.provider === "google") === true;
 
 function googleButton(name) {
@@ -126,6 +129,20 @@ function googleButton(name) {
     <span class="google-mark" aria-hidden="true"><img class="google-mark-light" src="/brand/google-light.png" alt=""><img class="google-mark-dark" src="/brand/google-dark.png" alt=""></span>
     <span>${phrase("Continue with Google", "Google দিয়ে চালিয়ে যাও")}</span>
   </button>`;
+}
+
+async function signInWithGoogle(remember) {
+  if (!remember) {
+    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options });
+    if (error) throw error;
+    return;
+  }
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "google", options: { ...options, skipBrowserRedirect: true }
+  });
+  if (error || !data.url || !data.flowId) throw error ?? new Error("Google sign-in failed");
+  sessionStorage.setItem(googleRememberKey, JSON.stringify({ flow: data.flowId, expires: Date.now() + 10 * 60_000 }));
+  location.assign(data.url);
 }
 
 async function renewWithGoogle() {
@@ -201,7 +218,8 @@ function screen(name, notice = "", error = false) {
       body = `<div class="auth-alternative" hidden>${googleButton("google")}
           <div class="auth-divider">${phrase("or sign in with a password", "অথবা পাসওয়ার্ড দিয়ে লগইন করো")}</div>
         </div>`
-        + form("login", loginField() + passwordField(false), "Sign in", "লগইন করো")
+        + form("login", loginField() + passwordField(false) + `<label class="auth-remember">
+          <input type="checkbox" name="remember">${phrase("Keep me signed in on this device", "এই ডিভাইসে লগইন রাখা হোক")}</label>`, "Sign in", "লগইন করো")
         + `<div class="auth-account-links">${action("request", "Forgot password?", "পাসওয়ার্ড ভুলে গেছ?")}${action("confirm", "Verify email", "ইমেইল যাচাই করো")}</div>
           ${action("signup", "Create account", "অ্যাকাউন্ট তৈরি করো", "auth-link auth-create-account")}`;
       break;
@@ -215,18 +233,24 @@ function screen(name, notice = "", error = false) {
         + links(action("resend", "Resend verification email", "যাচাইয়ের ইমেইল আবার পাঠাও"), back());
       break;
     case "request":
-      detail = phrase("We’ll send password reset instructions to your email.", "পাসওয়ার্ড রিসেট করার নির্দেশনা তোমার ইমেইলে পাঠাব।");
+      detail = phrase("Enter the email address you use for SUITEKY.", "SUITEKY-তে যে ইমেইল ব্যবহার করো, সেটি লেখো।");
       body = form("request", emailField(), "Send reset email", "রিসেট ইমেইল পাঠাও")
         + links(action("recover", "I already have a code", "আমার কাছে কোড আছে"), back());
+      break;
+    case "check-email":
+      detail = phrase("If this address can receive reset email, check the inbox and spam folder. Open the latest reset link in this browser to set a new password.", "এই ঠিকানায় রিসেট ইমেইল পাঠানো সম্ভব হলে ইনবক্স ও স্প্যাম ফোল্ডার দেখো। নতুন পাসওয়ার্ড দিতে এই ব্রাউজারেই সবশেষ রিসেট লিংকটি খোলো।");
+      body = `<p class="auth-email-address"></p>` + links(
+        action("request", "Change email or try again", "ইমেইল বদলাও বা আবার চেষ্টা করো"),
+        action("recover", "Use a reset code", "রিসেট কোড ব্যবহার করো"), back());
       break;
     case "reauth":
       detail = phrase("Choose the Google account linked to this ledger before setting a password.", "পাসওয়ার্ড দেওয়ার আগে এই হিসাবের সঙ্গে যুক্ত Google অ্যাকাউন্টটি বেছে নাও।");
       body = googleButton("google-password") + links(back(), action("request", "Use email recovery", "ইমেইল দিয়ে রিসেট করো"));
       break;
     case "recover":
-      detail = phrase("Use the latest email. Enter its code or open its reset link in the same browser.", "সবশেষ ইমেইলটি দেখো। কোড লিখো অথবা একই ব্রাউজারে রিসেটের লিংক খোলো।");
+      detail = phrase("If your latest reset email includes a code, enter it below.", "সবশেষ রিসেট ইমেইলে কোড থাকলে নিচে লেখো।");
       body = form("recover", emailField() + codeField(), "Verify reset code", "রিসেট কোড যাচাই করো")
-        + links(action("request", "Request a new code", "নতুন কোড চাও"), back());
+        + links(action("request", "Request another email", "আবার রিসেট ইমেইল চাও"), back());
       break;
     case "password":
       detail = phrase("You’ll sign in again after setting your new password.", "নতুন পাসওয়ার্ড দেওয়ার পর আবার লগইন করতে হবে।");
@@ -246,11 +270,17 @@ function screen(name, notice = "", error = false) {
       break;
   }
   content.innerHTML = body;
+  const inbox = content.querySelector(".auth-email-address");
+  if (inbox) inbox.textContent = email;
   const identifierInput = content.querySelector('input[name="identifier"]');
   if (identifierInput) identifierInput.value = identifier || email;
   const install = document.querySelector(".auth-install");
   install.hidden = name !== "login";
   install.textContent = phrase("Install SUITEKY", "SUITEKY ইনস্টল করো");
+  const language = document.querySelector("#auth-language");
+  language.hidden = name !== "login";
+  language.value = document.documentElement.lang;
+  language.setAttribute("aria-label", phrase("Language", "ভাষা"));
   description.hidden = !detail;
   description.textContent = detail;
   syncGoogleOption();
@@ -266,6 +296,7 @@ function screen(name, notice = "", error = false) {
 function setBusy(value) {
   busy = value;
   content.querySelectorAll("button, input").forEach(element => { element.disabled = value; });
+  document.querySelector("#auth-language").disabled = value;
   content.setAttribute("aria-busy", String(value));
 }
 function saveFile() {
@@ -299,7 +330,7 @@ cloudBackup.addEventListener("click", saveFile);
 
 async function accountId(ownerId) {
   const accounts = supabase.from("suiteky_accounts");
-  const read = () => accounts.select("login_id").eq("owner_id", ownerId).maybeSingle();
+  const read = () => accounts.select("short_login_id,login_id").eq("owner_id", ownerId).maybeSingle();
   let { data, error } = await read();
   if (!data && !error) {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -309,7 +340,8 @@ async function accountId(ownerId) {
       break;
     }
   }
-  return !error && idFormat.test(data?.login_id) ? data.login_id : "";
+  const id = data?.short_login_id ?? data?.login_id;
+  return !error && idFormat.test(id) ? id : "";
 }
 
 async function openLedger() {
@@ -334,6 +366,7 @@ async function openLedger() {
     setLedgerStorage(storage);
     app.dataset.email = user.email;
     app.dataset.loginId = id;
+    app.dataset.remembered = String(Boolean(rememberedDevice()));
     await import("./app.js");
     ledgerSkeleton.hidden = true;
     app.hidden = false;
@@ -366,8 +399,10 @@ async function signOut(scope = "local") {
     if (scope === "global" || data.session) throw error;
   }
   storage?.dispose();
+  await forgetBrowser().catch(forgetDeviceMarker);
   sessionStorage.removeItem(recoveryKey);
   sessionStorage.removeItem(googlePasswordKey);
+  sessionStorage.removeItem(googleRememberKey);
   history.replaceState(null, "", "/");
   location.reload();
 }
@@ -385,9 +420,11 @@ async function send(actionName, data) {
   switch (actionName) {
     case "login":
       identifier = String(data.get("identifier")).trim();
-      if (idFormat.test(identifier.toUpperCase())) {
+      const normalized = identifier.toUpperCase();
+      const submittedId = shortId.test(normalized) ? `SK-${normalized}` : normalized;
+      if (idFormat.test(submittedId)) {
         const { data: tokens, error } = await supabase.functions.invoke("suiteky-id-login", {
-          body: { id: identifier.toUpperCase(), password }
+          body: { id: submittedId, password }
         });
         if (error) {
           const status = error.context?.status;
@@ -401,7 +438,10 @@ async function send(actionName, data) {
       } else {
         return notify(phrase("Enter your SUITEKY ID or email address.", "তোমার SUITEKY আইডি বা ইমেইল ঠিকানা লেখো।"), true);
       }
-      if (!result.error) return openLedger();
+      if (!result.error) {
+        if (data.has("remember") && result.data.session) await rememberBrowser(result.data.session).catch(() => {});
+        return openLedger();
+      }
       if (result.error.code === "email_not_confirmed") {
         return screen("confirm", phrase("Verify your email before signing in.", "লগইনের আগে ইমেইল যাচাই করো।"), true);
       }
@@ -431,8 +471,11 @@ async function send(actionName, data) {
       return screen("password");
     case "request":
       result = await supabase.auth.resetPasswordForEmail(email, options);
+      if (result.error?.code === "email_address_not_authorized") {
+        return notify(phrase("SUITEKY’s email service couldn’t send a reset email to this address.", "SUITEKY-এর ইমেইল সেবা এই ঠিকানায় রিসেট ইমেইল পাঠাতে পারেনি।"), true);
+      }
       if (result.error) return notify(failure(result.error, phrase("The request could not be sent. Try again later.", "রিকোয়েস্ট পাঠানো যায়নি। পরে আবার চেষ্টা করো।")), true);
-      return screen("recover", phrase("If this account can receive a reset email, it will arrive shortly.", "অ্যাকাউন্টে রিসেট ইমেইল পাঠানো সম্ভব হলে কিছুক্ষণের মধ্যেই পাবে।"));
+      return screen("check-email");
     case "password":
       result = await supabase.auth.updateUser({ password });
       if (result.error) {
@@ -443,6 +486,19 @@ async function send(actionName, data) {
       return signOut("global");
   }
 }
+
+document.querySelector("#auth-language").addEventListener("change", event => {
+  const current = content.querySelector('form[data-auth-form="login"]');
+  identifier = current.elements.identifier.value;
+  const password = current.elements.password.value;
+  const remember = current.elements.remember.checked;
+  localStorage.setItem(preferencesKey, JSON.stringify({ ...preferences(), language: event.target.value }));
+  screen("login");
+  const next = content.querySelector('form[data-auth-form="login"]');
+  next.elements.password.value = password;
+  next.elements.remember.checked = remember;
+  event.target.focus();
+});
 
 content.addEventListener("submit", async event => {
   const name = event.target.dataset.authForm;
@@ -489,8 +545,7 @@ content.addEventListener("click", async event => {
     if (name === "google-password") {
       await renewWithGoogle();
     } else if (name === "google") {
-      const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options });
-      if (error) throw error;
+      await signInWithGoogle(content.querySelector('input[name="remember"]').checked);
     } else if (name === "resend") {
       if (!email || !field.validity.valid) {
         notify(phrase("Enter your email address first.", "আগে ইমেইল ঠিকানা লিখো।"), true);
@@ -528,12 +583,27 @@ content.addEventListener("click", async event => {
 });
 
 app.addEventListener("click", async event => {
-  const target = event.target.closest("#account-signout, #account-reset, #account-copy-id");
+  const target = event.target.closest("#account-signout, #account-reset, #account-copy-id, #account-remember");
   if (!target || accountAction) return;
   accountAction = true;
   target.disabled = true;
   const status = document.querySelector("#account-message");
   try {
+    if (target.id === "account-remember") {
+      if (rememberedDevice()) {
+        await forgetBrowser();
+        target.textContent = phrase("Keep me signed in", "লগইন রাখা হোক");
+        status.textContent = phrase("This device will ask you to sign in again after closing the app.", "অ্যাপ বন্ধ করার পরে এই ডিভাইসে আবার লগইন করতে হবে।");
+      } else {
+        const { data, error } = await supabase.auth.getSession();
+        if (error || !data.session) throw error ?? new Error("No active session");
+        await rememberBrowser(data.session);
+        target.textContent = phrase("Forget this device", "লগইন রাখা বন্ধ করো");
+        status.textContent = phrase("This device will stay signed in for up to 14 days.", "এই ডিভাইসে সর্বোচ্চ ১৪ দিন লগইন থাকবে।");
+      }
+      app.dataset.remembered = String(Boolean(rememberedDevice()));
+      return;
+    }
     if (target.id === "account-copy-id") {
       await navigator.clipboard.writeText(app.dataset.loginId);
       status.textContent = phrase("SUITEKY ID copied.", "SUITEKY আইডি কপি হয়েছে।");
@@ -575,7 +645,10 @@ async function start() {
   if (!supabase) return screen("setup");
   screen("waiting");
 
-  supabase.auth.onAuthStateChange(event => {
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === "TOKEN_REFRESHED" && session && rememberedDevice()) {
+      void browserSession("update", { device: rememberedDevice(), refreshToken: session.refresh_token }).catch(() => {});
+    }
     if (event !== "SIGNED_OUT" || !user) return;
     // The SDK also broadcasts events from other tabs. Confirm this tab lost its session.
     queueMicrotask(async () => {
@@ -590,6 +663,8 @@ async function start() {
     const code = params.get("code");
     const flowId = params.get("sb_flow_id");
     const pendingPassword = JSON.parse(sessionStorage.getItem(googlePasswordKey) ?? "null");
+    const pendingRemember = JSON.parse(sessionStorage.getItem(googleRememberKey) ?? "null");
+    sessionStorage.removeItem(googleRememberKey);
     if (pendingPassword?.flow === flowId) sessionStorage.removeItem(googlePasswordKey);
     const result = code && !params.has("error")
       ? await supabase.auth.exchangeCodeForSession(code, flowId === null ? undefined : { flowId })
@@ -613,13 +688,17 @@ async function start() {
       sessionStorage.setItem(recoveryKey, account.id);
       return screen("password");
     }
+    if (pendingRemember?.flow === flowId && pendingRemember.expires > Date.now()) {
+      await rememberBrowser(result.data.session).catch(() => {});
+    }
   }
   const { data } = await supabase.auth.getSession();
-  if (!data.session) {
+  const activeSession = data.session ?? (callback ? null : await restoreBrowser(supabase).catch(() => null));
+  if (!activeSession) {
     sessionStorage.removeItem(recoveryKey);
     return screen("login");
   }
-  if (sessionStorage.getItem(recoveryKey) === data.session.user.id) return screen("password");
+  if (sessionStorage.getItem(recoveryKey) === activeSession.user.id) return screen("password");
   await openLedger();
 }
 void start().catch(() => screen("blocked", phrase("Could not check your session. Try again.", "সেশন যাচাই হয়নি। আবার চেষ্টা করো।"), true));
