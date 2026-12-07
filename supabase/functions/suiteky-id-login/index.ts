@@ -35,7 +35,7 @@ Deno.serve(async request => {
     const raw = await request.text();
     if (raw.length > 2048) return rejected();
     const { id, password } = JSON.parse(raw);
-    if (typeof id !== "string" || !/^SK-[0-9A-F]{14}$/.test(id) ||
+    if (typeof id !== "string" || !/^SK-(?:[2-9A-HJ-NP-Z]{7}|[0-9A-F]{14})$/.test(id) ||
         typeof password !== "string" || !password || password.length > 256) return rejected();
 
     const target = await admin.rpc("suiteky_id_login_target", { p_login_id: id }).single();
