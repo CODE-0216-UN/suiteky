@@ -642,6 +642,7 @@ function securitySettings() {
   </section>`;
 }
 function settingsPage() {
+  const projectOwner = document.querySelector('meta[name="author"]').content;
   return heading("সেটিংস", "অ্যাপের ভাষা, থিম, প্রোফাইল ও নিরাপত্তা।") + `
     <div class="settings-grid">
       ${appearanceSettings()}
@@ -669,7 +670,8 @@ function settingsPage() {
           <li class="item"><div class="item-name"><strong>${t(demo ? "নিজের হিসাব" : "নমুনা হিসাব")}</strong></div>${actionButton(demo ? "personal" : "demo", "খোলো")}</li>
         </ul>
       </section>
-    </div>`;
+    </div>
+    <p class="project-credit">${preferences.language === "bn" ? "প্রকল্প" : "Project by"} <strong>${html(projectOwner)}</strong></p>`;
 }
 function navLink(key, current, label = pages[key][1], active = current === key) {
   return `<a href="#${key}" class="nav-link ${active ? "active" : ""}" ${active ? `aria-current="${current === key ? "page" : "location"}"` : ""}><span class="nav-icon">${icon(pages[key][2])}</span><span>${t(label)}</span></a>`;

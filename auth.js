@@ -19,9 +19,10 @@ const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? "";
 const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(url) && /^sb_publishable_[\w-]+$/.test(key);
 const supabase = configured ? createClient(url, key, {
   auth: {
-    storage: sessionStorage,
+    storage: authStorage(),
     flowType: "pkce",
-    detectSessionInUrl: false
+    detectSessionInUrl: false,
+    experimental: { appendPkceFlowIdToRedirects: true }
   }
 }) : null;
 
@@ -33,6 +34,42 @@ let busy = false;
 let accountAction = false;
 let resetFromAccount = false;
 let passwordChanged = false;
+
+function authStorage() {
+  const pkceLifetimeMs = 60 * 60 * 1000;
+  const isPkceKey = key => key.endsWith("-code-verifier");
+
+  // Email apps can open links in a new tab. Share only short-lived PKCE state,
+  // leaving access and refresh tokens in the tab that signed in.
+  return {
+    getItem(key) {
+      if (isPkceKey(key)) {
+        try {
+          const item = JSON.parse(localStorage.getItem(key));
+          if (item?.expiresAt > Date.now() && typeof item.value === "string") return item.value;
+          if (item !== null) localStorage.removeItem(key);
+        } catch {}
+      }
+      return sessionStorage.getItem(key);
+    },
+    setItem(key, value) {
+      if (isPkceKey(key)) {
+        try {
+          localStorage.setItem(key, JSON.stringify({ value, expiresAt: Date.now() + pkceLifetimeMs }));
+          sessionStorage.removeItem(key);
+          return;
+        } catch {}
+      }
+      sessionStorage.setItem(key, value);
+    },
+    removeItem(key) {
+      if (isPkceKey(key)) {
+        try { localStorage.removeItem(key); } catch {}
+      }
+      sessionStorage.removeItem(key);
+    }
+  };
+}
 
 function preferences() {
   try { return JSON.parse(readPreferencesString()) ?? {}; } catch { return {}; }
@@ -86,6 +123,7 @@ function screen(name, notice = "", error = false) {
   app.hidden = true;
   view.hidden = false;
   authTheme();
+  document.querySelector("#auth-credit-label").textContent = phrase("Project by", "প্রকল্প");
   title.textContent = phrase(...labels[name]);
   let detail = "";
   let body = "";
@@ -108,7 +146,7 @@ function screen(name, notice = "", error = false) {
       body = form("signup", emailField() + passwordField(true) + passwordHint(), "Send verification email", "যাচাইয়ের ইমেইল পাঠাও") + links(back());
       break;
     case "confirm":
-      detail = phrase("Enter the code from your email, or open its verification link in this tab.", "ইমেইলের কোডটি লিখো, অথবা এই ট্যাবে যাচাইয়ের লিংক খোলো।");
+      detail = phrase("Use the latest email. Enter its code or open its verification link in the same browser.", "সবশেষ ইমেইলটি দেখো। কোড লিখো অথবা একই ব্রাউজারে যাচাইয়ের লিংক খোলো।");
       body = form("confirm", emailField() + codeField(), "Verify email", "ইমেইল যাচাই করো")
         + links(action("resend", "Resend verification email", "যাচাইয়ের ইমেইল আবার পাঠাও"), back());
       break;
@@ -118,7 +156,7 @@ function screen(name, notice = "", error = false) {
         + links(action("recover", "I already have a code", "আমার কাছে কোড আছে"), back());
       break;
     case "recover":
-      detail = phrase("Enter the code from your email, or open its reset link in this tab.", "ইমেইলের কোডটি লিখো, অথবা এই ট্যাবে রিসেটের লিংক খোলো।");
+      detail = phrase("Use the latest email. Enter its code or open its reset link in the same browser.", "সবশেষ ইমেইলটি দেখো। কোড লিখো অথবা একই ব্রাউজারে রিসেটের লিংক খোলো।");
       body = form("recover", emailField() + codeField(), "Verify reset code", "রিসেট কোড যাচাই করো")
         + links(action("request", "Request a new code", "নতুন কোড চাও"), back());
       break;
@@ -206,6 +244,12 @@ async function openLedger() {
 }
 
 function failure(error, fallback) {
+  if (error?.code === "email_address_not_authorized") {
+    return phrase("SUITEKY’s email service can only send to approved addresses right now.", "SUITEKY থেকে এখন শুধু অনুমোদিত ঠিকানায় ইমেইল পাঠানো যায়।");
+  }
+  if (error?.code === "over_email_send_rate_limit") {
+    return phrase("The email limit was reached. Check your latest email, or try again later.", "ইমেইল পাঠানোর সীমা পূর্ণ হয়েছে। সবশেষ ইমেইলটি দেখো অথবা পরে আবার চেষ্টা করো।");
+  }
   if (error?.status === 429 || error?.code?.includes("rate_limit")) {
     return phrase("Too many attempts. Wait a few minutes and try again.", "অনেকবার চেষ্টা করা হয়েছে। কয়েক মিনিট পর আবার চেষ্টা করো।");
   }
@@ -407,7 +451,10 @@ async function start() {
       ? await supabase.auth.exchangeCodeForSession(code, flowId === null ? undefined : { flowId })
       : null;
     if (!result?.data.session || result.error) {
-      return screen("login", phrase("This link could not be completed. Start again in this tab.", "এই লিংকের কাজ শেষ হয়নি। এই ট্যাবে আবার শুরু করো।"), true);
+      if (params.get("error_code") === "otp_expired") {
+        return screen("login", phrase("This email link expired or was already used. Request a new email.", "ইমেইলের লিংকটির মেয়াদ শেষ হয়েছে অথবা আগে ব্যবহার করা হয়েছে। নতুন ইমেইল চাও।"), true);
+      }
+      return screen("login", phrase("This link could not be completed. Request a new email and open its link in the same browser.", "লিংকটি দিয়ে কাজ শেষ হয়নি। নতুন ইমেইল চাও এবং একই ব্রাউজারে তার লিংক খোলো।"), true);
     }
     if (result.data.redirectType === "recovery") {
       sessionStorage.setItem(recoveryKey, result.data.session.user.id);

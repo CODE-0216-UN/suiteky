@@ -32,6 +32,8 @@
 .auth-link { border: 0; background: none; color: var(--green); padding: 5px 0; min-height: 34px; text-decoration: underline; text-underline-offset: 3px; }
 .auth-message { color: var(--ink); background: var(--mint); padding: 10px 12px; border-radius: 8px; margin-bottom: 14px; font-size: .9rem; overflow-wrap: anywhere; }
 .auth-message[data-error="true"] { color: var(--rust); background: var(--surface); border: 1px solid var(--border); }
+.project-credit { margin-top: 18px; color: var(--muted); font-size: .82rem; line-height: 1.5; }
+.auth-card .project-credit { border-top: 1px solid var(--divider); padding-top: 14px; }
 .cloud-bar { padding: 6px 24px; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--divider); background: var(--surface); font-size: .8rem; color: var(--muted); }
 .cloud-bar[data-state="error"], .cloud-bar[data-state="conflict"], .cloud-bar[data-state="tooLarge"] { color: var(--rust); }
 .cloud-bar .button { min-height: 34px; }
