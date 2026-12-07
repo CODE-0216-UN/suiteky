@@ -16,6 +16,7 @@
   <link rel="icon" href="/brand/suiteky-icon.svg" type="image/svg+xml">
   <link rel="icon" href="/brand/suiteky-touch.png" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/brand/suiteky-touch.png" sizes="180x180">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="dashboard.css">
   <link rel="stylesheet" href="auth.css">
@@ -33,11 +34,31 @@
       </aside>
       <div class="auth-card">
         <div class="auth-card-body">
-          <h1 id="auth-title" tabindex="-1">Checking your session</h1>
+          <h1 id="auth-title" tabindex="-1"><span role="status">Checking your session</span></h1>
           <p id="auth-description" class="auth-description" hidden></p>
           <p id="auth-message" class="auth-message" role="status" aria-live="polite" hidden></p>
           <div id="auth-content" class="auth-content"></div>
+          <div id="auth-skeleton" class="auth-skeleton" aria-hidden="true">
+            <div class="skeleton-field"><span class="skeleton-line"></span><span class="skeleton-box"></span></div>
+            <div class="skeleton-field"><span class="skeleton-line"></span><span class="skeleton-box"></span></div>
+            <span class="skeleton-box skeleton-submit"></span>
+          </div>
           <p class="project-credit auth-credit"><span id="auth-credit-label">Project by</span> <strong>MD. MAHADI HASAN FAHIM</strong></p>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="ledger-skeleton" class="ledger-skeleton" hidden>
+    <header class="ledger-skeleton-header"><img src="/brand/suiteky-icon.svg" width="38" height="38" alt=""><strong>SUITEKY</strong></header>
+    <div class="ledger-skeleton-body">
+      <p role="status" id="ledger-loading-status">Opening your ledger…</p>
+      <div class="ledger-skeleton-grid" aria-hidden="true">
+        <div class="skeleton-tile"><span class="skeleton-line"></span><span class="skeleton-value"></span></div>
+        <div class="skeleton-tile"><span class="skeleton-line"></span><span class="skeleton-value"></span></div>
+        <div class="skeleton-tile"><span class="skeleton-line"></span><span class="skeleton-value"></span></div>
+        <div class="skeleton-tile"><span class="skeleton-line"></span><span class="skeleton-value"></span></div>
+        <div class="skeleton-tile skeleton-chart">
+          <span></span><span></span><span></span><span></span><span></span><span></span>
         </div>
       </div>
     </div>
@@ -75,5 +96,13 @@
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
   </div>
+  <dialog id="pwa-install-help" aria-labelledby="pwa-install-title">
+    <div class="dialog-head"><h2 id="pwa-install-title">Install SUITEKY</h2></div>
+    <ul class="pwa-install-steps">
+      <li id="pwa-install-apple"></li>
+      <li id="pwa-install-other"></li>
+    </ul>
+    <form class="dialog-footer" method="dialog"><button id="pwa-install-close" class="button primary" autofocus>Close</button></form>
+  </dialog>
 </body>
 </html>

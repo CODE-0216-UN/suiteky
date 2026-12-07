@@ -123,6 +123,65 @@
 .auth-description { color: var(--auth-quiet); margin: 0 0 23px; font-size: .95rem; line-height: 1.6; }
 .auth-content, .auth-form { display: grid; gap: 16px; }
 .auth-content:empty { display: none; }
+.auth-skeleton,
+.skeleton-field { display: grid; gap: 7px; }
+.auth-skeleton { gap: 16px; }
+.skeleton-line,
+.skeleton-box,
+.skeleton-value,
+.skeleton-chart span {
+  display: block;
+  border-radius: 8px;
+  background: var(--mint);
+  animation: skeleton-pulse 1.8s ease-in-out infinite alternate;
+}
+.skeleton-line { width: 34%; height: 14px; }
+.skeleton-box { height: 50px; border: 1px solid var(--auth-line); border-radius: 11px; }
+.skeleton-submit { background: var(--auth-line); }
+.ledger-skeleton { min-height: 100dvh; }
+.ledger-skeleton-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: max(12px, env(safe-area-inset-top)) clamp(14px, 4vw, 54px) 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.ledger-skeleton-body { max-width: 1240px; margin: auto; padding: 24px clamp(14px, 4vw, 54px); }
+.ledger-skeleton-body > p { margin-bottom: 14px; color: var(--muted); }
+.ledger-skeleton-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.skeleton-tile {
+  display: grid;
+  align-content: center;
+  gap: 14px;
+  min-height: 106px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.skeleton-tile .skeleton-line { width: 58%; }
+.skeleton-value { width: 76%; height: 25px; }
+.skeleton-chart {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-content: space-between;
+  align-items: end;
+  gap: clamp(8px, 4vw, 50px);
+  height: 174px;
+}
+.skeleton-chart span { height: 70px; }
+.skeleton-chart span:nth-child(2n) { height: 95px; }
+.skeleton-chart span:nth-child(3n) { height: 124px; }
+@keyframes skeleton-pulse { from { opacity: .62; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line, .skeleton-box, .skeleton-value, .skeleton-chart span { animation: none; }
+}
+[data-app-installed] [data-pwa-install] { display: none; }
+.auth-install { justify-self: start; }
+.settings-install { margin-top: 14px; min-height: 44px; }
+.pwa-install-steps { margin: 0; padding-inline-start: 22px; color: var(--muted); line-height: 1.6; }
+.pwa-install-steps li + li { margin-top: 10px; }
 .auth-card .form-field {
   display: grid;
   gap: 7px;
@@ -264,10 +323,12 @@
   .auth-card h1 { margin-bottom: 20px; font-size: clamp(1.64rem, 6vw, 2.12rem); }
   .auth-content, .auth-form { gap: 14px; }
   .auth-card .form-field input { min-height: 54px; }
+  .skeleton-box { height: 54px; }
   .auth-card .button { min-height: 52px; }
   .auth-field-heading { align-items: center; }
   .auth-field-heading .auth-link, .auth-card .auth-link, .auth-password-toggle { min-height: 44px; }
   .auth-account-links { display: grid; justify-content: stretch; justify-items: center; gap: 3px; }
+  .auth-install { justify-self: center; }
   .auth-card .auth-create-account {
     justify-content: center;
     width: 100%;
@@ -289,6 +350,7 @@
   .auth-card {
     padding-inline: max(22px, env(safe-area-inset-left)) max(22px, env(safe-area-inset-right));
   }
+  .ledger-skeleton-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .cloud-bar { padding: 6px 24px; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--divider); background: var(--surface); font-size: .8rem; color: var(--muted); }

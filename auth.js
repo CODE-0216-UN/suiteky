@@ -1,10 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 import { createLedgerStorage, ledgerDatabase, readPreferencesString, setLedgerStorage } from "./ledger-storage.js";
+import "./pwa.js";
 
 const view = document.querySelector("#auth-screen");
 const app = document.querySelector("#ledger-app");
 const content = document.querySelector("#auth-content");
 const title = document.querySelector("#auth-title");
+const authSkeleton = document.querySelector("#auth-skeleton");
+const ledgerSkeleton = document.querySelector("#ledger-skeleton");
 const description = document.querySelector("#auth-description");
 const message = document.querySelector("#auth-message");
 const cloudBar = document.querySelector("#cloud-bar");
@@ -148,11 +151,18 @@ function screen(name, notice = "", error = false) {
   document.querySelector("#editor").close();
   app.hidden = true;
   view.hidden = false;
+  ledgerSkeleton.hidden = true;
+  authSkeleton.hidden = name !== "waiting";
   authTheme();
   document.querySelector("#auth-credit-label").textContent = phrase("Project by", "প্রকল্প");
   document.querySelector("#auth-brand-heading").textContent = phrase("Your personal ledger", "তোমার ব্যক্তিগত হিসাব");
   document.querySelector("#auth-brand-description").textContent = phrase("Track your cash, spending, loans and investments.", "ক্যাশ, খরচ, ধার ও বিনিয়োগের হিসাব রাখো।");
-  title.textContent = phrase(...labels[name]);
+  if (name === "waiting") {
+    const status = document.createElement("span");
+    status.setAttribute("role", "status");
+    status.textContent = phrase(...labels.waiting);
+    title.replaceChildren(status);
+  } else title.textContent = phrase(...labels[name]);
   let detail = "";
   let body = "";
   switch (name) {
@@ -168,7 +178,8 @@ function screen(name, notice = "", error = false) {
             <span>${phrase("Continue with Google", "Google দিয়ে চালিয়ে যাও")}</span>
           </button>
         </div>`
-        + `<div class="auth-account-links">${action("signup", "Create account", "অ্যাকাউন্ট তৈরি করো", "auth-link auth-create-account")}${action("confirm", "Verify email", "ইমেইল যাচাই করো")}</div>`;
+        + `<div class="auth-account-links">${action("signup", "Create account", "অ্যাকাউন্ট তৈরি করো", "auth-link auth-create-account")}${action("confirm", "Verify email", "ইমেইল যাচাই করো")}</div>
+          <button class="auth-link auth-install" type="button" data-pwa-install>${phrase("Install SUITEKY", "SUITEKY ইনস্টল করো")}</button>`;
       break;
     case "signup":
       detail = phrase("Your email address is your sign-in ID.", "ইমেইল ঠিকানাই তোমার লগইন আইডি।");
@@ -216,7 +227,7 @@ function screen(name, notice = "", error = false) {
     emailInput.readOnly = resetFromAccount;
   }
   notify(notice, error);
-  title.focus({ preventScroll: true });
+  if (name !== "waiting") title.focus({ preventScroll: true });
 }
 
 function setBusy(value) {
@@ -256,18 +267,25 @@ cloudBackup.addEventListener("click", saveFile);
 async function openLedger() {
   screen("waiting");
   const { data, error } = await supabase.auth.getUser();
+  if (error?.name === "AuthRetryableFetchError" || !navigator.onLine) {
+    screen("blocked", phrase("Connect to the internet to open your ledger, then try again.", "হিসাব খুলতে ইন্টারনেট সংযোগ দিয়ে আবার চেষ্টা করো।"), true);
+    return;
+  }
   if (error || !data.user?.email || !data.user.email_confirmed_at) {
     screen("login", phrase("Sign in with a verified email to open your ledger.", "হিসাব খুলতে যাচাইকৃত ইমেইল দিয়ে লগইন করো।"), true);
     return;
   }
   user = data.user;
+  document.querySelector("#ledger-loading-status").textContent = phrase("Opening your ledger…", "তোমার হিসাব খোলা হচ্ছে…");
+  view.hidden = true;
+  ledgerSkeleton.hidden = false;
   try {
     const db = ledgerDatabase(supabase, user.id);
     storage = createLedgerStorage({ ...await db.read(), save: db.save, onStatus: paintSync });
     setLedgerStorage(storage);
     app.dataset.email = user.email;
     await import("./app.js");
-    view.hidden = true;
+    ledgerSkeleton.hidden = true;
     app.hidden = false;
     paintSync(storage.status());
   } catch {

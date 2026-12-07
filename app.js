@@ -623,6 +623,7 @@ function appearanceSettings() {
       </label>`).join("")}</div>
       ${preferences.theme === "system" ? `<p class="form-help">${t("ফোন বা কম্পিউটারের থিম অনুসরণ করবে।")}</p>` : ""}
     </fieldset>
+    <button class="button quiet settings-install" type="button" data-pwa-install>${preferences.language === "bn" ? "SUITEKY ইনস্টল করো" : "Install SUITEKY"}</button>
   </section>`;
 }
 function securitySettings() {
